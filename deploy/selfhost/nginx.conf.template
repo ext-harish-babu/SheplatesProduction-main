@@ -1,0 +1,53 @@
+# Replace __DOMAIN__ (for example staging.sheplates.com or app.sheplates.com), save as /etc/nginx/sites-available/sheplates,
+# link it into sites-enabled, then run:  certbot --nginx -d __DOMAIN__   (this adds HTTPS and the redirect).
+# One domain serves both the app and the Supabase API, so the browser needs no cross-site (CORS) setup.
+# The Supabase dashboard (Studio) is deliberately NOT exposed; reach it with an SSH tunnel to 127.0.0.1:8000.
+upstream sheplates_app { server 127.0.0.1:3000; keepalive 16; }
+upstream supabase_gw   { server 127.0.0.1:8000; keepalive 16; }
+map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+
+server {
+  listen 80;
+  listen [::]:80;
+  server_name __DOMAIN__;
+  large_client_header_buffers 4 64k;              # the dashboards ask the database for hundreds of order ids in one address
+  proxy_buffer_size 32k;                          # the database API echoes the long address back in a response header
+  proxy_buffers 8 32k;
+  proxy_busy_buffers_size 64k;
+  client_max_body_size 50m;                       # certificates, product images, short videos
+  add_header X-Content-Type-Options nosniff always;
+  add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+  location /realtime/v1/ {
+    proxy_pass http://supabase_gw;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 3600s;
+  }
+
+  location ~ ^/(auth|rest|storage|graphql|functions)/v1/ {
+    proxy_pass http://supabase_gw;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 300s;
+  }
+
+  # The app. Scheduled-job and webhook endpoints are public on purpose; each checks its own secret or signature.
+  location / {
+    proxy_pass http://sheplates_app;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;      # the real visitor address is recorded on signatures
+    proxy_set_header X-Forwarded-For $remote_addr; # overwrite, so visitors cannot fake it
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 180s;   # AI pictures and She Agent answers can take over a minute
+  }
+}

@@ -1,0 +1,11 @@
+# Copy into /opt/sheplates/supabase/ and enable with:  sh run.sh config add local-bind
+# The default Supabase compose publishes the API gateway and the database on every network interface, and Docker
+# ignores the server firewall for published ports. This keeps them reachable from this server only (nginx and scripts).
+services:
+  api-gw:
+    ports: !override
+      - "127.0.0.1:8000:8000/tcp"
+  supavisor:
+    ports: !override
+      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:6543:6543"

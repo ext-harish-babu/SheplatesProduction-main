@@ -1,0 +1,7 @@
+# Copy into /opt/sheplates/supabase/ and enable with:  sh run.sh config add auth-policy
+# The login service of the self-hosted stack accepts passwords of 6 characters or more. Sheplates asks for 8 on every screen,
+# so the service itself must refuse anything shorter (a short password could otherwise be set through the reset link's API).
+services:
+  auth:
+    environment:
+      GOTRUE_PASSWORD_MIN_LENGTH: "8"

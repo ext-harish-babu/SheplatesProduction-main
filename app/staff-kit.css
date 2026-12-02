@@ -1,0 +1,95 @@
+/* Staff portals from the approved boards: white sidebar with a teal active pill on the light-grey page; phone top bar, tabs and menu. */
+.k-app { display: flex; min-height: 100dvh; background: var(--background); font-family: "Outfit", sans-serif; }
+.k-side { flex: 0 0 252px; width: 252px; position: sticky; top: 0; align-self: flex-start; height: 100dvh; background: #fff; padding: 20px 14px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+.k-brand { display: flex; align-items: center; gap: 10px; padding: 2px 8px 14px; }
+.k-brand img { width: 44px; height: 44px; border-radius: 50%; object-fit: contain; }
+.k-brand b { display: block; font: 700 18px "Outfit", sans-serif; }
+.k-brand span { font: 500 12px "Outfit", sans-serif; color: var(--text-secondary); }
+.k-navlist { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.k-nv { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 999px; background: transparent; font: 600 15px "Outfit", sans-serif; color: var(--text-body); text-align: left; cursor: pointer; }
+.k-nv svg { color: var(--text-muted); }
+.k-nv:hover { background: var(--surface-soft); }
+.k-nv.on { background: var(--selected); color: var(--on-brand); }
+.k-nv.on svg { color: var(--on-brand); }
+.k-who { display: flex; align-items: center; gap: 10px; padding: 12px 8px 0; border-top: 1px solid var(--border); margin-top: 8px; }
+.k-who-t { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.k-who-t b { font: 600 14px "Outfit", sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-who-t span { font: 500 12px "Outfit", sans-serif; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-main { flex: 1 1 0; min-width: 0; padding: 18px 28px 48px; display: flex; flex-direction: column; gap: 20px; }
+.k-util { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.k-role { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--selected-soft); color: var(--brand-primary); font: 600 12px "Outfit", sans-serif; white-space: nowrap; }
+.k-mtop, .k-tabs, .k-scrim { display: none; }
+
+@media (max-width: 1023px) {
+  .k-app { flex-direction: column; }
+  .k-mtop { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: #fff; position: sticky; top: 0; z-index: 40; box-shadow: 0 1px 0 var(--border); }
+  .k-mlogo { width: 34px; height: 34px; border-radius: 50%; }
+  .k-mttl { font: 700 18px "Outfit", sans-serif; flex: 1; min-width: 0; }
+  .k-util { display: none; }
+  .k-main { padding: 16px 16px 120px; gap: 14px; width: 100%; max-width: 100vw; overflow-x: auto; }
+  .k-main > * { min-width: 0; max-width: 100%; }
+  .k-main .grid:not([class*="grid-cols"]) { grid-template-columns: minmax(0, 1fr); }
+  .k-main .grid > *, .k-main .flex > * { min-width: 0; }
+  .k-scrim { display: block; position: fixed; inset: 0; z-index: 44; border: 0; background: rgba(32, 40, 39, 0.5); }
+  .k-side { position: fixed; z-index: 45; top: 0; left: 0; bottom: 0; height: 100dvh; width: min(86vw, 320px); transform: translateX(-100%); visibility: hidden; transition: transform 0.2s ease, visibility 0.2s; }
+  .menu-open .k-side { transform: none; visibility: visible; }
+  .k-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: fixed; z-index: 43; left: 0; right: 0; bottom: 0; background: #fff; padding: 8px 6px max(10px, env(safe-area-inset-bottom)); box-shadow: 0 -1px 0 var(--border); }
+  .k-tabs button { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 0; background: transparent; font: 600 11px "Outfit", sans-serif; color: var(--text-muted); cursor: pointer; }
+  .k-tabs .pl { display: grid; place-items: center; width: 56px; height: 32px; border-radius: 16px; }
+  .k-tabs button.on { color: var(--foreground); }
+  .k-tabs button.on .pl { background: var(--selected); color: var(--on-brand); }
+  .sp-staff-agent-launcher { bottom: 92px !important; }
+}
+
+/* cards on the ivory staff page are white with a hairline; inner panels and muted cards stay soft cream */
+html .sp-v7 .k-main .surface-card,
+html .sp-v7 .k-main [data-slot="card"],
+html .sp-v7 .k-main [data-slot="table-container"],
+html .sp-v7 .k-main [class*="bg-[#EEF2F2]"][class*="rounded-3xl"],
+html .sp-v7 .k-main [class*="bg-[#EEF2F2]"][class*="rounded-[28px]"] { background: var(--card) !important; box-shadow: inset 0 0 0 1px var(--border); }
+html .sp-v7 .k-main .surface-card-muted { background: var(--surface-soft) !important; }
+html .sp-v7 .k-main [data-slot="table-header"] { background: var(--surface-soft); }
+html .sp-v7 .k-main [data-slot="table-row"]:hover { background: var(--selected-soft); }
+html .sp-v7 .k-main .sp-page-heading h1, html .sp-v7 .k-main h1 { font-size: 28px !important; letter-spacing: -0.01em !important; line-height: 1.15 !important; }
+
+.k-role-m::before { content: attr(data-label); }
+
+/* tables as in the boards: soft cream rounded rows under small caps headers */
+html .sp-v7 .k-main [data-slot="table-container"] { background: #fff !important; border-radius: 24px; padding: 6px 12px 12px; }
+.k-main [data-slot="table"] { border-collapse: separate; border-spacing: 0 8px; }
+.k-main [data-slot="table-header"] { background: transparent !important; }
+.k-main [data-slot="table-head"] { height: 32px; font: 600 12px "Outfit", sans-serif; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); border: 0; }
+.k-main [data-slot="table-row"] { border: 0 !important; }
+.k-main [data-slot="table-body"] [data-slot="table-row"] > * { background: var(--surface-soft); border: 0; }
+.k-main [data-slot="table-body"] [data-slot="table-row"] > *:first-child { border-radius: 18px 0 0 18px; }
+.k-main [data-slot="table-body"] [data-slot="table-row"] > *:last-child { border-radius: 0 18px 18px 0; }
+.k-main [data-slot="table-body"] [data-slot="table-row"]:hover > * { background: var(--selected-soft); }
+.k-main [data-slot="table-body"] [data-slot="table-row"]:hover { background: transparent; }
+/* tabs as the segmented control */
+.k-main [data-slot="tabs-list"], [data-slot="dialog-content"] [data-slot="tabs-list"] { background: var(--surface-soft); border-radius: 999px; padding: 4px; height: auto; gap: 2px; }
+.k-main [data-slot="tabs-trigger"], [data-slot="dialog-content"] [data-slot="tabs-trigger"] { border-radius: 999px; font-weight: 600; box-shadow: none; }
+.k-main [data-slot="tabs-trigger"][data-state="active"], [data-slot="dialog-content"] [data-slot="tabs-trigger"][data-state="active"] { background: var(--selected); color: var(--on-brand); box-shadow: none; }
+
+
+/* order detail boxes: plain label and value on a soft tile, as in the boards */
+html .sp-v7 .k-main [class*="min-h-20"][class*="rounded-2xl"][class*="flex-col"] { background: var(--surface-soft) !important; border: 0 !important; min-height: 0; padding: 12px 16px; gap: 4px; }
+html .sp-v7 .k-main [class*="min-h-20"][class*="rounded-2xl"] > span:first-child { font-weight: 600; letter-spacing: 0.06em; color: var(--text-secondary); }
+html .sp-v7 .k-main [class*="min-h-20"][class*="rounded-2xl"] > b { font-weight: 600; color: var(--foreground); }
+
+/* Phones: tables become one card per row, with each column heading above its value. */
+@media (max-width: 640px) {
+  html .sp-v7 .k-main [data-slot="table-container"] { width: 100%; max-width: 100%; overflow: visible !important; padding: 0 !important; background: transparent !important; box-shadow: none !important; border-radius: 0; }
+  html .k-main [data-slot="table"], .k-main [data-slot="table-body"] { display: block; width: 100% !important; min-width: 0 !important; max-width: 100%; border-spacing: 0; table-layout: auto; }
+  .k-main [data-slot="table-header"] { display: none; }
+  html .k-main [data-slot="table-row"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 14px 16px; margin-bottom: 10px; border-radius: 20px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); }
+  html .k-main [data-slot="table-body"] [data-slot="table-row"] > * { display: block; min-width: 0; padding: 0 !important; background: transparent !important; border-radius: 0 !important; white-space: normal; overflow-wrap: anywhere; }
+  .k-main [data-slot="table-body"] [data-slot="table-row"]:hover > * { background: transparent; }
+  .k-main [data-slot="table-body"] [data-slot="table-row"] > *:first-child { grid-column: 1 / -1; font-weight: 600; font-size: 15px; }
+  .k-main [data-slot="table-cell"][data-label]:not(:first-child)::before { content: attr(data-label); display: block; margin-bottom: 2px; font: 600 11px "Outfit", sans-serif; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); }
+}
+
+/* Phones: stat tiles sit two to a row and are compact (selectors need :has, supported by every WebView the apps target). */
+@media (max-width: 639px) {
+  .grid:has(> .sp-metric-card) { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
+  .sp-metric-card { padding: 14px !important; border-radius: 20px !important; }
+}

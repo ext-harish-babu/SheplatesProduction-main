@@ -1,0 +1,23 @@
+# The web app, in its own compose project (separate from the Supabase stack).
+# Run from the repo root:
+#   docker compose --env-file /opt/sheplates/app.env -f deploy/selfhost/docker-compose.app.yml up -d --build
+name: sheplates-app
+services:
+  web:
+    container_name: sheplates-web
+    build:
+      context: ../..
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
+    image: sheplates-web:latest
+    restart: unless-stopped
+    env_file:
+      - /opt/sheplates/app.env
+    ports:
+      - "127.0.0.1:3000:3000"   # only nginx on this server can reach the app
+    mem_limit: 2g
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }

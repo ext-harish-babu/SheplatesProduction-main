@@ -1,0 +1,37 @@
+1. About this policy
+This policy explains what personal information Sheplates collects when you use the Sheplates website and apps, why we collect it, who we share it with and what choices you have. It applies to customers, vendors and visitors. The Sheplates Terms and Conditions form part of the agreement between you and Sheplates, and this policy explains the personal-information side of that agreement.
+
+2. What we collect
+Customers: your name, email address, phone number, delivery addresses and map pin, the orders and schedules you place, payment status (not your card or bank details), your food preferences, your reviews and your support requests. If you use She Agent, we also keep your chat history and the food preferences you tell it, so that it can help you better.
+Vendors: your name, business name, email and phone, business address and store pin, your products and prices, and the documents needed to verify and pay you (for example ID proof, address proof, FSSAI licence, GST details and bank details), together with the record of the agreement you sign (name, time, and the device details used to sign).
+Everyone: sign-in details, the device and browser you use, and basic usage information that helps us keep the service secure and working.
+Location: we use your location only when you allow it, to show vendors near you and to set a delivery pin. You can switch this off in your device settings.
+
+3. How we use it
+To create and run your account, show you vendors that serve your area, take and deliver orders and schedules, take payments, pay vendors, send order updates and receipts, give support, prevent misuse, meet legal and tax duties, and improve the service. We send service messages by email, in the app and, where you allow it, as phone notifications.
+
+4. Who we share it with
+Vendors see what they need to fulfil your order: your name, phone number, delivery address and what you ordered. They may use it only to fulfil that order.
+Our service providers process data for us under our instructions: payment processing (Razorpay), email delivery (Amazon SES), hosting and database services, and the AI service that powers She Agent. We do not sell your personal information.
+We may disclose information when the law requires it, or to protect the safety and rights of our users and of Sheplates.
+
+5. Payments
+Payments are handled by our payment provider. Sheplates does not see or store your full card number, UPI PIN or net-banking password.
+
+6. How long we keep it
+We keep your account information while your account is active. Order, invoice and payment records are kept for as long as tax and accounting law requires. You can delete your She Agent chat history and saved food preferences from your profile.
+
+7. Your choices
+You can view and update your profile and addresses in the app. You can ask us to correct or delete your information, or to close your account, by writing to support@sheplates.com. Some records must be kept by law, and we will tell you if that applies.
+
+8. Security
+We protect data with encrypted connections, access controls based on role, and activity logs for staff access. No system is completely secure, so please keep your password private and tell us at once if you think your account has been misused.
+
+9. Children
+Sheplates is not meant for children under 18 to use on their own.
+
+10. Changes to this policy
+When we change this policy we will update the version and date on this page and, for material changes, tell you in the app.
+
+11. Contact
+Sheplates support: support@sheplates.com, +91 96000 37836, every day 9:30 AM to 7 PM.

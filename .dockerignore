@@ -1,0 +1,17 @@
+node_modules
+dist
+.git
+.github
+.env*
+!.env.example
+.sites-runtime
+.wrangler
+playwright-report
+test-results
+qa-screenshots
+mobile
+design
+tests
+docs
+*.md
+!README.md
