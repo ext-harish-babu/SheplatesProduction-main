@@ -10,7 +10,7 @@ import {
   verifyOrderVerificationCode,
   getCustomerCodeLabel,
   isCodeVisibleToCustomer,
-} from "../lib/order-verification.ts";
+} from "../lib/order-verification.mjs";
 import {
   generateDeliveryVerificationCode,
   hashDeliveryVerificationCode,

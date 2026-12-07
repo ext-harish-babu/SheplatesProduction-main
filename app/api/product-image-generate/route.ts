@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { adminClient, callerFromRequest, ensureConceptImage, ImageError, setProductImage } from "@/lib/product-image-server";
-import { checkVendorAiUse, recordVendorAiUse } from "@/lib/ai-fair-use";
+import { checkVendorAiCredits, deductVendorAiCredits } from "@/lib/ai-credits-server";
 import { validateFoodName } from "@/lib/food-name-validator";
 
 export const maxDuration = 120;
@@ -42,15 +42,23 @@ export async function POST(request: Request) {
     }
 
     if (caller.role === "vendor" && caller.vendorId) {
-      const useCheck = await checkVendorAiUse(admin, caller.vendorId, "product_image_generate");
-    if (!useCheck.allowed) return NextResponse.json({ error: useCheck.message, code: "fair_use_limit" }, { status: 429 });
+      const creditCheck = await checkVendorAiCredits(admin, caller.vendorId, "product_image_generate");
+      if (!creditCheck.allowed) {
+        return NextResponse.json({
+          error: creditCheck.message || "Insufficient AI credits to generate product images.",
+          code: "insufficient_credits",
+          buyCreditsUrl: "/?view=Buy+credits",
+          balance: creditCheck.balance,
+          cost: creditCheck.cost,
+        }, { status: 402 });
+      }
     }
 
     const result = await ensureConceptImage(admin, { name, category, vendorId: caller.role === "vendor" ? caller.vendorId : null, force: !!body.force });
     if (productId) await setProductImage(admin, [productId], result.imageUrl, !body.force);
 
     if (caller.role === "vendor" && caller.vendorId) {
-      await recordVendorAiUse(admin, caller.vendorId, "product_image_generate");
+      await deductVendorAiCredits(admin, caller.vendorId, "product_image_generate", `Image generated for ${name}`);
     }
 
     return NextResponse.json(result);

@@ -109,14 +109,3 @@ where c.plan_credits > 0
     select 1 from public.vendor_ai_credit_ledger l
     where l.vendor_id = c.vendor_id and l.action = 'initial_plan_grant'
   );
-
--- The server (service role) reads and writes balances; signed-in users only read through the policies above.
-grant select, insert, update, delete on public.vendor_ai_credits to service_role;
-grant select, insert, update, delete on public.vendor_ai_credit_ledger to service_role;
-grant select on public.vendor_ai_credits to authenticated;
-grant select on public.vendor_ai_credit_ledger to authenticated;
-
--- One credit-pack purchase per payment: the payment id is part of the note, so a repeated payment cannot be credited twice.
-create unique index if not exists uniq_vendor_ai_credit_ledger_pack_payment
-  on public.vendor_ai_credit_ledger (vendor_id, notes)
-  where action = 'pack_purchase';

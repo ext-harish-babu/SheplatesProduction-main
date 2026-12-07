@@ -10,10 +10,8 @@ const read = (file) => readFile(path.join(root, file), "utf8");
 const load = async () => {
   const foodType = ts.transpileModule(await read("lib/food-type.ts"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   const foodUrl = `data:text/javascript;base64,${Buffer.from(foodType).toString("base64")}`;
-  const desc = ts.transpileModule(await read("lib/product-description.ts"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const descUrl = `data:text/javascript;base64,${Buffer.from(desc).toString("base64")}`;
   let source = await read("lib/catalogue-import.ts");
-  source = source.replace('"./food-type.ts"', JSON.stringify(foodUrl)).replace('"./product-description.ts"', JSON.stringify(descUrl));
+  source = source.replace('"./food-type"', JSON.stringify(foodUrl));
   const out = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   return import(`data:text/javascript;base64,${Buffer.from(out).toString("base64")}`);
 };
@@ -97,10 +95,10 @@ test("a very long list is cut at the limit and says so; blank lines and a Window
   assert.equal(bom.rows[0].name, "Dal");
 });
 
-test("the downloadable template reads back into its own five rows with no problems", async () => {
+test("the downloadable template reads back into its own four rows with no problems", async () => {
   const { readCatalogueText, CATALOGUE_TEMPLATE_CSV } = await load();
   const result = readCatalogueText(CATALOGUE_TEMPLATE_CSV, opts);
-  assert.equal(result.rows.length, 5);
+  assert.equal(result.rows.length, 4);
   assert.ok(result.rows.every((r) => r.problems.length === 0 && r.foodType));
 });
 

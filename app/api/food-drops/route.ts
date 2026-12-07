@@ -2,16 +2,6 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { validateFoodDropUnits, validateFoodDropEditUnits } from "@/lib/food-drops";
 import { canCreateFoodDrop, extractPlanCode, getIstMidnightDate } from "@/lib/plans";
-import { callerFromRequest } from "@/lib/product-image-server";
-
-/** Only the store's own staff, Operations or Super Admin may change that store's Food Drops. */
-async function authorise(request: Request, vendorId: string): Promise<NextResponse | null> {
-  const caller = await callerFromRequest(request);
-  if (!caller) return NextResponse.json({ error: "Sign in to manage Food Drops." }, { status: 401 });
-  const allowed = caller.role === "admin" || caller.role === "operations" || (caller.role === "vendor" && caller.vendorId === vendorId);
-  if (!allowed) return NextResponse.json({ error: "You can only manage Food Drops for your own store." }, { status: 403 });
-  return null;
-}
 
 function getAdminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -67,9 +57,6 @@ export async function POST(request: Request) {
     if (vErr || !vendor) {
       return NextResponse.json({ error: "Vendor not found." }, { status: 404 });
     }
-
-    const denied = await authorise(request, vendorId);
-    if (denied) return denied;
 
     const planCode = extractPlanCode(vendor.vendor_plans) || "crave";
     const istMidnight = getIstMidnightDate();
@@ -202,8 +189,6 @@ export async function PATCH(request: Request) {
     if (dropErr || !drop) {
       return NextResponse.json({ error: "Food Drop not found." }, { status: 404 });
     }
-    const deniedEdit = await authorise(request, String(drop.vendor_id));
-    if (deniedEdit) return deniedEdit;
 
     // 2. Fetch Product
     const { data: product, error: prodErr } = await admin
@@ -304,15 +289,13 @@ export async function DELETE(request: Request) {
 
     const { data: drop, error: fetchErr } = await admin
       .from("food_drops")
-      .select("id, vendor_id, product_id, remaining_quantity, status")
+      .select("id, product_id, remaining_quantity, status")
       .eq("id", dropId)
       .maybeSingle();
 
     if (fetchErr || !drop) {
       return NextResponse.json({ error: "Food Drop not found." }, { status: 404 });
     }
-    const deniedCancel = await authorise(request, String(drop.vendor_id));
-    if (deniedCancel) return deniedCancel;
 
     if (drop.status !== "cancelled" && drop.remaining_quantity > 0) {
       // Refund remaining units to vendor_menu_items

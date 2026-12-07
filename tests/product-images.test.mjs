@@ -126,7 +126,7 @@ test("the routes, SQL and screens are wired: ownership checks, Super Admin backf
   assert.match(route, /product\.image_url && !body\.force/);
   const backfill = await read("app/api/admin/backfill-product-images/route.ts");
   assert.match(backfill, /caller\.role !== "admin"/);
-  assert.match(backfill, /Math\.min\(2,/);
+  assert.match(backfill, /Math\.min\(4,/);
   const sql = await read("supabase/V9_17_AI_PRODUCT_IMAGES.sql");
   assert.equal(sql, await read("supabase/migrations/20261104000100_ai_product_images.sql"), "the editor copy matches the migration");
   assert.match(sql, /enable row level security/);

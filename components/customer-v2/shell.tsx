@@ -18,9 +18,9 @@ export const CUSTOMER_MENU: { key: string; label: string; icon: Icon }[] = [
   { key: "Food Drops", label: "Food Drops", icon: Zap },
   { key: "Stories", label: "Stories", icon: Play },
   { key: "Maps", label: "Maps", icon: MapPinned },
-  { key: "My quotations", label: "Quotations", icon: ClipboardCheck },
   { key: "My schedule", label: "Schedules", icon: CalendarDays },
   { key: "Orders", label: "Orders", icon: ReceiptText },
+  { key: "My quotations", label: "Quotations", icon: ClipboardCheck },
 ];
 
 /** Bottom pill (phones): the five places used every day. */
@@ -32,8 +32,8 @@ export const CUSTOMER_PHONE_TABS: { key: string; label: string; icon: Icon }[] =
   { key: "Profile", label: "Profile", icon: UserRound },
 ];
 
-const PROFILE_PAGES = ["Profile", "Profile & food", "Wishlist", "Monthly requirement", "Ticket centre"];
-const ALIAS: Record<string, string> = { Schedules: "My schedule" };
+const PROFILE_PAGES = ["Profile", "Profile & food", "Wishlist", "Ticket centre"];
+const ALIAS: Record<string, string> = { Schedules: "My schedule", "Monthly requirement": "My quotations" };
 
 /** Page name as the menu knows it (legacy names keep working as deep links). */
 export const tabOf = (active: string) => ALIAS[active] ?? active;
@@ -44,7 +44,6 @@ const ACCOUNT_LINKS: [string, Icon][] = [
   ["Wishlist", Heart],
   ["Orders", Package],
   ["My schedule", CalendarDays],
-  ["Monthly requirement", ListChecks],
   ["My quotations", ClipboardCheck],
   ["Ticket centre", TicketCheck],
 ];
@@ -182,8 +181,8 @@ export function CustomerFooter(): ReactNode {
   return <footer className="sh k-foot">
     <div className="row g8"><div><Wordmark height={34} /><div className="s" style={{ color: "#D9F5E7", marginTop: 4 }}>Home meals, made simple</div></div></div>
     <div className="fl">
-      <a href="/terms" target="_blank" rel="noopener noreferrer">Terms and Conditions</a>
-      <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+      <span>Terms and Conditions</span>
+      <span>Privacy Policy</span>
       <a href="tel:+919600037836">Support: 9600037836</a>
       <a href="mailto:support@sheplates.com">support@sheplates.com</a>
       <span>Every day, 9:30 AM to 7 PM</span>

@@ -57,8 +57,8 @@ function PlanEditor({ vendor, state, setState, meal, diet }: { vendor: Vendor; s
       let plan = product;
       if (plan) { if (live) await updateLivePlanProduct(plan.id, { price: lowest || plan.vendorPrice, active: on }); plan = { ...plan, vendorPrice: lowest || plan.vendorPrice, active: on }; }
       else if (filledDays > 0) {
-        const productId = live ? await saveLiveVendorProduct({ vendorId: vendor.id, name: planName(meal, diet), category: "Home food", unit: "meal", price: lowest, stock: 10, active: on, calories: 0, protein: 0, carbs: 0, fat: 0, fibre: 0, dietaryTags: [], packAmount: 1, packMeasure: "meal", foodType: diet === "veg" ? "veg" : "non_veg", nutritionStatus: "pending_review" }) : newId("PRD");
-        plan = { id: productId, vendorId: vendor.id, name: planName(meal, diet), category: "Home food", emoji: "🍱", baseUnit: "meal", quantityStep: 1, vendorPrice: lowest, stock: 10, active: on, calories: 0, protein: 0, carbs: 0, fat: 0, fibre: 0, dietaryTags: [], nutritionStatus: "Pending review", foodType: diet === "veg" ? "veg" : "non_veg" };
+        const productId = live ? await saveLiveVendorProduct({ vendorId: vendor.id, name: planName(meal, diet), category: "Home food", unit: "meal", price: lowest, stock: 999, active: on, calories: 0, protein: 0, carbs: 0, fat: 0, fibre: 0, dietaryTags: [], packAmount: 1, packMeasure: "meal", foodType: diet === "veg" ? "veg" : "non_veg", nutritionStatus: "pending_review" }) : newId("PRD");
+        plan = { id: productId, vendorId: vendor.id, name: planName(meal, diet), category: "Home food", emoji: "🍱", baseUnit: "meal", quantityStep: 1, vendorPrice: lowest, stock: 999, active: on, calories: 0, protein: 0, carbs: 0, fat: 0, fibre: 0, dietaryTags: [], nutritionStatus: "Pending review", foodType: diet === "veg" ? "veg" : "non_veg" };
       }
       const cells: MenuCell[] = WEEKDAYS.map((d) => ({ vendorId: vendor.id, weekday: d, meal, diet, dishes: normalizeDishes(draft[d].text), open: isCooking(d), price: Number.isFinite(Number(draft[d].price)) && draft[d].price !== "" ? Number(draft[d].price) : null }));
       if (live) await saveLiveWeeklyMenuCells(cells);
@@ -83,8 +83,7 @@ function PlanEditor({ vendor, state, setState, meal, diet }: { vendor: Vendor; s
 }
 
 /* ---------------------------------------- Customer ---------------------------------------- */
-/** The values the schedule form opens with. A plan from the weekly menu sets the days; She Agent can also set the quantity, "Daily" and an end date. */
-export type PlanPreset = Omit<PlanChoice, "recurrence"> & { recurrence: PlanChoice["recurrence"] | "Daily"; quantity?: number; endDate?: string };
+export type PlanPreset = PlanChoice & { quantity?: number };
 export function WeeklyMenuTab({ vendor, state, tomorrow, onPlan }: { vendor: Vendor; state: V3State; tomorrow: string; onPlan: (product: Product, preset: PlanPreset) => void }) {
   const menus = useMemo(() => state.weeklyMenus || [], [state.weeklyMenus]);
   const offered = useMemo(() => plansOffered(menus, vendor.id), [menus, vendor.id]);
@@ -101,9 +100,9 @@ export function WeeklyMenuTab({ vendor, state, tomorrow, onPlan }: { vendor: Ven
   const weekTotal = open.reduce((sum, d) => sum + unitOn(d), 0);
   return <div className="space-y-3">
     <div className="flex flex-wrap gap-2" role="group" aria-label="Meal">{mealsOffered.map((x) => <button key={x} type="button" aria-pressed={m === x} onClick={() => setMeal(x)} className={chip(m === x)}>{MEAL_LABEL[x]}</button>)}<span className="mx-1 h-6 w-px bg-stone-300" />{dietsOffered.map((x) => <button key={x} type="button" aria-pressed={dt === x} onClick={() => setDiet(x)} className={chip(dt === x)}>{DIET_LABEL[x]}</button>)}</div>
-    <p className="text-xs font-bold text-stone-500">Same price every day. Each day has its own price. Orders and schedules start from tomorrow.</p>
+    <p className="text-xs font-bold text-stone-500">Same price every day. Each day has its own price. Orders and subscriptions start from tomorrow.</p>
     {!plan || !plan.active ? <div className="rounded-2xl bg-stone-50 p-4 text-sm text-stone-500">This plan is not on sale right now.</div> : <>
-      <button type="button" onClick={() => onPlan(plan, planChoice("whole_week", open[0], open, tomorrow))} className="w-full rounded-2xl bg-[#155F65] px-4 py-3 text-sm font-black text-white">Schedule the whole week ({open.length} day{open.length === 1 ? "" : "s"}) · ₹{Math.round(weekTotal)} a week</button>
+      <button type="button" onClick={() => onPlan(plan, planChoice("whole_week", open[0], open, tomorrow))} className="w-full rounded-2xl bg-[#155F65] px-4 py-3 text-sm font-black text-white">Subscribe to the whole week ({open.length} day{open.length === 1 ? "" : "s"}) · ₹{Math.round(weekTotal)} a week</button>
       <ul className="space-y-2">{WEEKDAYS.map((d) => { const cell = cellFor(menus, vendor.id, d, m, dt); const ok = isOrderable(cell); return <li key={d} className={`rounded-2xl p-3 ${ok ? "bg-white shadow-sm ring-1 ring-stone-200/70" : "bg-stone-100 text-stone-400"}`}>
         <div className="flex flex-wrap items-center justify-between gap-2"><b>{WEEKDAY_NAMES[d]}{ok && <span className="ml-2 text-sm font-black text-[#155F65]">₹{Math.round(unitOn(d))}</span>}</b>{ok ? <span className="flex gap-1.5"><button type="button" onClick={() => onPlan(plan, planChoice("single_day", d, open, tomorrow))} className="h-9 rounded-full bg-[#155F65] px-4 text-xs font-bold text-white">Order this day</button><button type="button" onClick={() => onPlan(plan, planChoice("weekly_day", d, open, tomorrow))} className="h-9 rounded-full bg-white px-4 text-xs font-bold ring-1 ring-stone-300">Every {d}</button></span> : <span className="text-xs font-bold">Not cooking</span>}</div>
         {ok && <p className="mt-1.5 text-sm leading-6 text-stone-600">{cell!.dishes.join(" · ")}</p>}</li>; })}</ul></>}

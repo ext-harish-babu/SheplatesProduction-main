@@ -37,11 +37,9 @@ export type FoodDropClaim = {
 export type DropDisplayStatus = "scheduled" | "live" | "sold_out" | "ended" | "cancelled";
 
 const FOOD_DROP_TIME_ZONE_OFFSET_MS = 330 * 60_000;
-/** Food Drops are claimable every evening from 6 PM to 10 PM IST. Change the two hours here and in the database trigger (V9_38) together. */
-export const FOOD_DROP_OPEN_HOUR = 18;
-export const FOOD_DROP_CLOSE_HOUR = 22;
-export const FOOD_DROP_WINDOW_LABEL = "6 PM to 10 PM";
-const FOOD_DROP_WINDOW_MS = (FOOD_DROP_CLOSE_HOUR - FOOD_DROP_OPEN_HOUR) * 60 * 60_000;
+const FOOD_DROP_OPEN_HOUR = 12;
+const FOOD_DROP_CLOSE_HOUR = 18;
+const FOOD_DROP_WINDOW_MS = 6 * 60 * 60_000;
 
 function istClock(now: Date) {
   return new Date(now.getTime() + FOOD_DROP_TIME_ZONE_OFFSET_MS);
@@ -64,9 +62,17 @@ export function nextFoodDropWindow(now: Date = new Date()): { startsAt: Date; en
   return { startsAt, endsAt };
 }
 
-/** The window a drop was saved with (the database sets it when the drop is created). */
+/** A drop is claimable from 12 PM until 6 PM IST. Legacy DB records with 8 PM trigger are normalized. */
 export function normalizeDropWindow(drop: FoodDrop): { startsAt: Date; endsAt: Date } {
-  return { startsAt: new Date(drop.startsAt), endsAt: new Date(drop.endsAt) };
+  const start = new Date(drop.startsAt);
+  const end = new Date(drop.endsAt);
+  const istStart = istClock(start);
+  if (istStart.getUTCHours() >= 18) {
+    const correctedStart = new Date(Date.UTC(istStart.getUTCFullYear(), istStart.getUTCMonth(), istStart.getUTCDate(), FOOD_DROP_OPEN_HOUR) - FOOD_DROP_TIME_ZONE_OFFSET_MS);
+    const correctedEnd = new Date(correctedStart.getTime() + FOOD_DROP_WINDOW_MS);
+    return { startsAt: correctedStart, endsAt: correctedEnd };
+  }
+  return { startsAt: start, endsAt: end };
 }
 
 export function foodDropSchedule(drop: FoodDrop): { startsAt: Date; endsAt: Date } {

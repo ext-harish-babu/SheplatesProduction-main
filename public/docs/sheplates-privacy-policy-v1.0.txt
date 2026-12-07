@@ -1,0 +1,59 @@
+                                            SHEPLATES PRIVACY POLICY
+                                            Effective Date: 7 October 2026
+
+1. Introduction
+This Privacy Policy explains how Sheplates ("we", "our", "us") collects, uses, stores, shares and protects
+personal information when you access or use the Sheplates web platform, mobile experiences and WhatsApp
+ordering channels. By creating a Sheplates account or placing an order, you acknowledge this Privacy Policy.
+
+
+2. Information We Collect
+We collect information that you provide directly and information generated when you use Sheplates:
+- Account details: full name, email address, password (stored securely in hashed form), and account privacy
+  preference (Public or Private).
+- Location & delivery details: delivery address, landmark notes, and map/GPS coordinates used to verify
+  serviceability within local Vendor delivery radii.
+- Order & schedule details: items ordered, quantities, delivery or pickup preferences, recurring schedule
+  dates, dietary preferences, and order communications.
+- Payment details: transaction references, order IDs, payment status and GST/billing records. Card, UPI or
+  bank credentials are processed directly by our payment partner (Razorpay) and are not stored by Sheplates.
+- Support & feedback: ratings, reviews, complaint details and support messages.
+
+
+3. How We Use Your Information
+We use your information to:
+- Create and secure your customer account and verify your email address.
+- Match you with verified local Vendors whose service radius covers your delivery pin.
+- Process pre-orders, recurring schedules, deliveries, pickups, cancellations and refunds.
+- Send order confirmations, schedule reminders, receipts and account notifications.
+- Personalise recommendations (such as She Agent suggestions) based on your saved preferences.
+- Prevent fraud, enforce our Terms & Conditions, and comply with applicable Indian law.
+
+
+4. Sharing of Information
+We share your personal information only as needed to operate Sheplates:
+- With Vendors: your name, delivery address/pin (for delivery orders), order items, schedule slot and
+  fulfilment notes so the Vendor can prepare and fulfil your order.
+- With payment and communication providers: Razorpay for payment processing, and email/SMS/WhatsApp service
+  providers for verification and order updates.
+- For legal compliance: when required by applicable law, court order or regulatory authority.
+We do not sell your personal information to third-party advertisers.
+
+
+5. Data Security and Retention
+We use industry-standard encryption in transit, access controls and secure session handling to protect your
+data. We retain account and transaction records for as long as your account is active or as required for tax,
+accounting, dispute-resolution and legal compliance purposes.
+
+
+6. Your Choices and Rights
+You may update your profile details, delivery location and account privacy settings (Public or Private) from
+your account. You may also contact our Support team to request correction or deletion of your personal data,
+subject to statutory retention requirements.
+
+
+7. Grievance Redressal & Contact
+For privacy questions, data requests or grievances, please contact Sheplates Support:
+Support Hours: Monday–Sunday, 9:30 AM–7:00 PM
+Email: support@sheplates.com
+Phone / WhatsApp: 9600037836

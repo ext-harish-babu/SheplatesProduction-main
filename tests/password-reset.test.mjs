@@ -18,7 +18,7 @@ test("Supabase library exports sendPasswordResetEmail and updatePassword with va
   assert.match(supabaseLib, /updateUser\(\{ password: newPassword \}\)/);
   
   // Verifies password length requirement of at least 8 characters
-  assert.match(supabaseLib, /passwordProblem\(newPassword\)/); // the shared password rules (lib/password-rules.ts)
+  assert.match(supabaseLib, /newPassword\.length < 8/);
   // Verifies email format validation regex
   assert.match(supabaseLib, /@/);
   // Verifies redirect URL helper

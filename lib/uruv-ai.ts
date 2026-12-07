@@ -34,8 +34,11 @@ export class UruvAiError extends Error {
   }
 }
 
-export const uruvBaseUrl = () =>
-  (process.env.AI_API_BASE || process.env.URUV_API_BASE || "https://api.uruv.ai/v1").replace(/\/$/, "");
+export const uruvBaseUrl = () => {
+  if (process.env.AI_API_BASE) return process.env.AI_API_BASE.replace(/\/$/, "");
+  if (process.env.URUV_API_BASE) return process.env.URUV_API_BASE.replace(/\/$/, "");
+  return "https://api.uruv.ai/v1";
+};
 
 export const uruvApiKey = () =>
   process.env.URUV_API_KEY || process.env.URV_API_KEY || process.env.AI_API_KEY || "";

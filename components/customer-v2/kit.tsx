@@ -11,8 +11,15 @@ import type { Product, Vendor, V3State } from "@/components/sheplates-v3";
 export const BRAND = "#155F65";
 
 /** Rupees: whole rupees show without decimals, any paise show as two decimals (₹35.48, ₹77.50), so a bill never rounds away what is charged. */
-/** Rupees: always two decimals (₹70.00, ₹35.48), so every screen shows the same figure. */
-export const money = (value: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number.isFinite(value) ? value : 0);
+export const money = (value: number) => {
+  const safe = Number.isFinite(value) ? value : 0;
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(safe);
+};
 export const priceOf = (product: Product, state: V3State) => Math.round(product.vendorPrice * (1 + (state.markups[product.id] || 0) / 100) * 100) / 100;
 
 export function haversineKm(aLat?: number, aLng?: number, bLat?: number, bLng?: number) {
@@ -37,8 +44,7 @@ export function shortArea(address?: string) {
 
 export function vendorRating(state: V3State, vendorId: string) {
   const productIds = new Set(state.products.filter((p) => p.vendorId === vendorId).map((p) => p.id));
-  // Sample reviews the app generates for an empty catalogue are not a vendor's rating, so a store with only those shows "New".
-  const reviews = state.reviews.filter((r) => productIds.has(r.productId) && !/@sheplates\.demo$/i.test(r.customerEmail));
+  const reviews = state.reviews.filter((r) => productIds.has(r.productId));
   if (!reviews.length) return null;
   return { average: reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length, count: reviews.length };
 }

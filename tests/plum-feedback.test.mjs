@@ -49,8 +49,8 @@ test("the service worker always answers with a Response", async () => {
 
 test("schedules that are finished do not offer Pause or Reschedule", async () => {
   const app = await read("components/sheplates-v3.tsx");
-  assert.match(app, /const finished = status === "Cancelled" \|\| status === "Completed"/); // may also close on other finished states
-  assert.match(app, /persisted && !finished \?/);
+  assert.match(app, /const finished = status === "Cancelled" \|\| status === "Completed"/);
+  assert.match(app, /\{persisted && !finished \?/);
 });
 
 test("the vendor-error diagnostic is read-only", async () => {
@@ -68,12 +68,13 @@ test("the vendor-terms trigger only blocks when a vendor is created or its statu
   assert.match(sql, /new\.terms_accepted is not true/);
   assert.doesNotMatch(sql.replace(/--.*$/gm, ""), /\bupdate\s+public\.vendors\b/i, "no existing vendor row is changed");
   const data = await read("lib/supabase.ts");
-  assert.doesNotMatch(data, /You must review and agree to the Sheplates Vendor Terms/, "vendors are not asked to accept the Terms & Conditions");
-  assert.equal((data.match(/marketplace_visible,plan_id,terms_accepted,vendor_plans/g) || []).length, 3, "every vendor loader still reads terms_accepted");
+  assert.match(data, /terms_accepted: true,/, "the onboarding insert sends the acceptance");
+  assert.equal((data.match(/marketplace_visible,plan_id,terms_accepted,vendor_plans/g) || []).length, 3, "every vendor loader reads terms_accepted");
+  assert.match(data, /export async function acceptLiveVendorTerms/);
   const app = await read("components/sheplates-v3.tsx");
-  assert.doesNotMatch(app, /Accept the Vendor Terms and Conditions to submit/);
-  assert.doesNotMatch(app, /picked\.termsAccepted === false/, "Operations no longer waits for a vendor to accept the terms");
+  assert.match(app, /if \(!termsAccepted\) return toast\.error\("Accept the Vendor Terms and Conditions to submit"\)/);
+  assert.match(app, /disabled=\{picked\.termsAccepted === false \|\|/, "Operations cannot approve a vendor who has not accepted or signed");
   const signing = await read("components/vendor-signing.tsx");
-  assert.match(signing, /<section aria-label="Vendor Partnership Agreement"/, "the vendor sees the sign card until the agreement is done");
+  assert.match(signing, /<section aria-label="Vendor Terms and Conditions"/, "the vendor sees the sign card until both documents are done");
   assert.match(app, /<AgreementPanel /);
 });

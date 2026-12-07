@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { staffGuard } from "@/lib/staff-guard";
 import { createClient } from "@supabase/supabase-js";
 import { getPlanLimits } from "@/lib/plans";
+import { PLAN_INCLUDED_CREDITS } from "@/lib/ai-credits-config";
 
 type VendorPlanBody = {
   vendorId?: string;
@@ -97,9 +97,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Only Operations or Super Admin can update vendor plans." }, { status: 403 });
   }
 
-  const denied = await staffGuard(caller, { module: "vendor_onboarding", need: "write" });
-  if (denied) return denied;
-
   const actorRoleDisplay = callerProfile.role === "admin" ? "Super Admin" : "Operations";
   const actorName = callerProfile.full_name || authData.user.user_metadata?.full_name || "Staff Member";
   const actorEmail = authData.user.email || "";
@@ -111,7 +108,7 @@ export async function POST(request: Request) {
   // 2. Fetch target vendor
   const { data: vendor, error: vendorErr } = await admin
     .from("vendors")
-    .select("id, name, plan_id, operational_status, verification_status, billing_status, created_at")
+    .select("id, name, business_name, plan_id, operational_status, verification_status, billing_status, created_at")
     .eq("id", vendorId)
     .maybeSingle();
 
@@ -119,7 +116,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Vendor not found." }, { status: 404 });
   }
 
-  const vendorName = vendor.name || "Vendor";
+  const vendorName = vendor.business_name || vendor.name || "Vendor";
 
   // 3. Fetch current plan details
   let oldPlanRecord: { id: string; code: string; name: string; monthly_price: number } | null = null;
@@ -219,6 +216,38 @@ export async function POST(request: Request) {
     }
   } catch (limErr) {
     console.warn("Limit enforcement non-critical failure:", limErr);
+  }
+
+  // 8. Update AI credits allowance
+  try {
+    const includedCredits = PLAN_INCLUDED_CREDITS[planCode] ?? 0;
+    const { data: currentCreds } = await admin
+      .from("vendor_ai_credits")
+      .select("purchased_credits")
+      .eq("vendor_id", vendorId)
+      .maybeSingle();
+
+    const purchased = currentCreds?.purchased_credits ?? 0;
+    await admin.from("vendor_ai_credits").upsert({
+      vendor_id: vendorId,
+      plan_credits: includedCredits,
+      purchased_credits: purchased,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: "vendor_id" });
+
+    await admin.from("vendor_ai_credit_ledger").insert({
+      vendor_id: vendorId,
+      entry_type: "grant",
+      action: "plan_change_grant",
+      credits_change: includedCredits,
+      plan_credits_after: includedCredits,
+      purchased_credits_after: purchased,
+      balance_after: includedCredits + purchased,
+      notes: `Updated to ${newPlanName} plan (${includedCredits} plan credits)`,
+      actor_id: authData.user.id,
+    });
+  } catch (credErr) {
+    console.warn("AI credit sync non-critical failure:", credErr);
   }
 
   // 9. Record Audit Log entry ONLY after successful update (Requirement 5)

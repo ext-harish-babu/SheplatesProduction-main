@@ -13,9 +13,9 @@ type Icon = ComponentType<{ className?: string }>;
 const PHONE_TABS: Record<string, string[]> = {
   vendor: ["Dashboard", "Orders", "Catalog", "Food Drops"],
   operations: ["Command centre", "Orders", "Vendor onboarding", "Ticket centre"],
-  admin: ["Executive view", "Users", "Vendors", "Vendor plans"],
+  admin: ["Executive view", "Users", "Vendors and Plans"],
 };
-const TAB_LABEL: Record<string, string> = { Dashboard: "Home", "Command centre": "Home", "Executive view": "Home", "Vendor onboarding": "Vendors", "Ticket centre": "Tickets", "Vendor plans": "Plans", Catalog: "Catalogue" };
+const TAB_LABEL: Record<string, string> = { Dashboard: "Home", "Command centre": "Home", "Executive view": "Home", "Vendor onboarding": "Vendors", "Ticket centre": "Tickets", Catalog: "Catalogue" };
 
 export function StaffShell({
   role,

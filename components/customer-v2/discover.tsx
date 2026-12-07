@@ -10,7 +10,7 @@ import { mergeMarketplaceAndConnectPins, uniqueById } from "@/lib/connect-map";
 import { BadgeCheck, InfoIcon as Info, List, MapPin, Search, Timer, Zap, MessageCircle, Soup, BowlFood, Fish, Carrot, Basket, Croissant, ChefHat, Drop, Cookie, Sparkles, Star } from "@/components/icons";
 import { toast } from "sonner";
 import { MARKET_GROUPS } from "@/lib/market-groups";
-import { FOOD_DROP_CLOSE_HOUR, FOOD_DROP_OPEN_HOUR, claimedPercent, discountPercent, dropDisplayStatus, foodDropSchedule, formatCountdown, type FoodDrop } from "@/lib/food-drops";
+import { claimedPercent, discountPercent, dropDisplayStatus, foodDropSchedule, formatCountdown, type FoodDrop } from "@/lib/food-drops";
 import { canCreateFoodDrop } from "@/lib/plans";
 import type { NearbyVendorsMap as NearbyVendorsMapComponent, MapVendor, MapPerson } from "@/components/nearby-vendors-map";
 import type { Vendor, V3State } from "@/components/sheplates-v3";
@@ -36,8 +36,8 @@ export function vendorDistanceKm(profile: Coords, vendor: Vendor) {
 /* ---------- Marketplace sections ---------- */
 
 const GROUP_ICON: Record<string, ComponentType<{ className?: string }>> = {
-  "Ready to Cook": Soup, "Home Meals": BowlFood, "Cloud Kitchens": ChefHat, "Meat & Seafood": Fish, "Vegetables & Fruits": Carrot, "Grocery & Staples": Basket,
-  "Home Bakery": Croissant, "Beverages & Dairy": Drop, Snacks: Cookie, "Premium & Artisan": Sparkles,
+  "Ready to Cook": Soup, Meals: BowlFood, "Meat & Seafood": Fish, "Vegetables & Fruits": Carrot, "Grocery & Staples": Basket,
+  "Bakery & Desserts": Croissant, "Home Foods": ChefHat, "Beverages & Dairy": Drop, Snacks: Cookie, "Premium & Artisan": Sparkles,
 };
 
 export function CategoryGrid({ selected, onSelect }: { selected: string; onSelect: (key: string) => void }) {
@@ -54,7 +54,7 @@ export function PromoBanner({ onShop }: { onShop: () => void }) {
   return <div className="sh"><section className="promo k-promo" style={{ padding: "18px 22px" }}>
     <div className="col" style={{ gap: 6 }}>
       <span className="pill dark" style={{ width: "max-content" }}><Zap className="size-4" />Food Drops</span>
-      <h2 className="h2" style={{ fontSize: 24 }}>Today, 6 PM to 10 PM</h2>
+      <h2 className="h2" style={{ fontSize: 24 }}>Today, 12 PM to 6 PM</h2>
       <div className="s">Surplus meals from nearby kitchens at up to 50% off</div>
       <button type="button" onClick={onShop} className="btn xs accent" style={{ width: "max-content", marginTop: 6 }}>See today&apos;s drops</button>
     </div>
@@ -415,7 +415,7 @@ export function MapsTab({ state, profile, social, shorts, people, peopleRadius, 
 
 type DropScope = "Nearby" | "Following" | "Trending" | "Across City";
 
-/** Live window banner (W17): counts down to the close while Food Drops are open, or to the opening otherwise. */
+/** Live window banner (W17): counts down to midnight IST while Food Drops are open, or to 8 PM otherwise. */
 function DropWindowBanner() {
   const now = useTicker();
   const ist = new Date(now + 5.5 * 3600_000);
@@ -425,8 +425,8 @@ function DropWindowBanner() {
     ist.getUTCMinutes() * 60 +
     ist.getUTCSeconds();
 
-  const OPEN = FOOD_DROP_OPEN_HOUR * 3600;
-  const CLOSE = FOOD_DROP_CLOSE_HOUR * 3600;
+  const OPEN = 12 * 3600;
+  const CLOSE = 18 * 3600;
 
   const live = sec >= OPEN && sec < CLOSE;
 
@@ -448,7 +448,7 @@ function DropWindowBanner() {
     <div className="flex items-center justify-between gap-4 rounded-[28px] bg-[#155F65] px-6 py-5 text-white">
       <div>
         <div className="text-xs text-white/80">
-          {live ? "Live now · closes at 10 PM" : "Opens at 6 PM"}
+          {live ? "Live now · closes at 6 PM" : "Opens at 12 PM"}
         </div>
         <div className="text-[40px] font-bold leading-tight tabular-nums text-[#D9F5E7]">
           {clock}
@@ -516,7 +516,7 @@ function DropCard({ drop, state, profile, onClaim }: { drop: FoodDrop; state: V3
           )}
           <button
             type="button"
-            aria-label="Claim Food Drop"
+            aria-label="Add to cart"
             disabled={busy || left <= 0 || status !== "live"}
             onClick={async () => {
               setBusy(true);
@@ -527,10 +527,10 @@ function DropCard({ drop, state, profile, onClaim }: { drop: FoodDrop; state: V3
               }
             }}
             className={`rounded-full px-5 py-2.5 text-sm font-black text-white shadow-none transition disabled:cursor-not-allowed ${
-              status === "live" ? "bg-[#155F65] hover:bg-[#0F4A4F]" : "bg-[#8FA9AB]"
+              status === "live" ? "bg-[#155F65] hover:bg-[#0F4A4F]" : "bg-[#E1AE9B]"
             }`}
           >
-            {busy ? "Claiming…" : status === "live" ? "Claim now" : "Opens at 6 PM"}
+            {busy ? "Adding…" : status === "live" ? "Add to orders" : "Available at 12 PM"}
           </button>
         </div>
       </div>
@@ -558,14 +558,14 @@ export function FoodDropsTab({ state, profile, social, onClaim, onRefresh }: { s
   }, [state.foodDrops, state.vendors, scope, social.followed, profile]);
   return <div className="space-y-4">
     <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-      <div><h1 className="text-[28px] font-bold leading-tight">Food Drops</h1><p className="mt-1 text-sm text-[#55656A]">Surplus and limited batches from kitchens you can reach, every evening from 6 PM to 10 PM.</p></div>
-      <span className="inline-flex w-max items-center gap-2 rounded-full bg-[#EAF4F2] px-3 py-1.5 text-xs font-semibold text-[#155F65]"><span className="size-2 rounded-full bg-[#155F65]" />6 PM to 10 PM</span>
+      <div><h1 className="text-[28px] font-bold leading-tight">Food Drops</h1><p className="mt-1 text-sm text-[#55656A]">Surplus and limited batches from kitchens you can reach, every day from 12 PM to 6 PM.</p></div>
+      <span className="inline-flex w-max items-center gap-2 rounded-full bg-[#EAF4F2] px-3 py-1.5 text-xs font-semibold text-[#155F65]"><span className="size-2 rounded-full bg-[#155F65]" />12 PM to 6 PM</span>
     </div>
     <DropWindowBanner />
     <SegTabs tabs={DROP_SCOPES} value={scope} onChange={setScope} />
     {drops.length ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{drops.map((drop) => <DropCard key={drop.id} drop={drop} state={state} profile={profile} onClaim={onClaim} />)}</div>
       : <EmptyState emoji={scope === "Following" ? "💛" : "⚡"} title={scope === "Following" ? "No drops from vendors you follow" : "No drops here right now"} body={scope === "Following" ? "Follow vendors from their profile and their drops land here first." : "Vendors post drops when they have surplus or a limited batch. Check back soon, or try Across City."} />}
-    <div className="flex items-start gap-3 rounded-3xl bg-[#FFF4CF] p-4 text-sm font-medium text-[#795900]"><Info className="mt-0.5 size-5 shrink-0" />A Food Drop can be claimed only on the evening it is created, between 6 PM and 10 PM IST.</div>
+    <div className="flex items-start gap-3 rounded-3xl bg-[#FFF4CF] p-4 text-sm font-medium text-[#795900]"><Info className="mt-0.5 size-5 shrink-0" />A Food Drop can be claimed only on the evening it is created, between 12 PM and 6 PM IST.</div>
   </div>;
 }
 

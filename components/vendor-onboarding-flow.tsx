@@ -290,7 +290,10 @@ export function VendorPlanAndPaymentFlow({
                 <div>
                   <div className="flex items-center justify-between">
                     <h3 className="text-lg font-black">{plan.name}</h3>
-
+                    <span className="rounded-full bg-[#EAF4F2] px-2.5 py-0.5 text-xs font-bold text-[#155F65]">
+                      <Sparkles className="inline size-3 mr-1" />
+                      {plan.includedAiCredits} AI credits
+                    </span>
                   </div>
                   <div className="mt-3">
                     <span className="text-2xl font-black">₹{plan.monthlyFeeInr}</span>

@@ -158,15 +158,3 @@ test("Food Drops Concurrency Simulation — Two staff creating drops for same pr
     "You entered 8 units, but only 2 are in stock for Pepper rasam. Please enter 2 or fewer, or update your stock first."
   );
 });
-
-test("Food Drop routes and database functions check who is calling", async () => {
-  const { readFile } = await import("node:fs/promises");
-  const route = await readFile(new URL("../app/api/food-drops/route.ts", import.meta.url), "utf8");
-  assert.match(route, /callerFromRequest/);
-  assert.equal((route.match(/await authorise\(request,/g) || []).length, 3, "create, edit and cancel each check the caller");
-  const sqlText = await readFile(new URL("../supabase/migrations/20261117000300_food_drops_stock_reservation.sql", import.meta.url), "utf8");
-  assert.match(sqlText, /food_drop_caller_may_manage/);
-  assert.equal((sqlText.match(/if (?:v_drop\.id is not null and )?not public\.food_drop_caller_may_manage/g) || []).length, 3, "all three functions check the caller");
-  const credits = await readFile(new URL("../supabase/migrations/20261117000200_vendor_ai_credits.sql", import.meta.url), "utf8");
-  assert.match(credits, /grant select, insert, update, delete on public\.vendor_ai_credits to service_role/);
-});

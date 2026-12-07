@@ -236,10 +236,9 @@ test("ShePlates She Agent – UC-02: Customer Order Tracking", async (t) => {
     });
     assert.equal(matchedPuffOrder?.id, "ord-1");
 
-    // Runtime normalizes tools into the nested function format
+    // Runtime normalizes tools and handles structured schema format
     const freshRuntime = fs.readFileSync(path.join(root, "lib/she-agent-commerce-runtime.ts"), "utf8");
-    assert.match(freshRuntime, /normalizeTool/);
-    // The tool format is the one the AI service accepts (the OpenAI-style nested function format).
-    assert.match(freshRuntime, /function:\s*fn|function: \{/);
+    assert.match(freshRuntime, /normalizeTool\(t\)/);
+    assert.match(freshRuntime, /response_format/);
   });
 });

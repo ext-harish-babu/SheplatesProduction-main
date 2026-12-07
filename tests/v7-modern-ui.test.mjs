@@ -35,7 +35,7 @@ test('staff, modal, agent and onboarding surfaces share the v7 design system', (
 
 test('mobile interaction rules retain accessible tap targets and modal priority', () => {
   assert.match(css, /min-height: 44px/);
-  assert.match(css, /sp-mobile-bottom-nav[\s\S]*background: rgba\(255,\s*255,\s*255,\s*\.97\)/);
+  assert.match(css, /sp-mobile-bottom-nav[\s\S]*background: rgba\(255,255,255,.97\)/);
   assert.match(css, /\[data-slot="dialog-overlay"\]/);
   assert.match(css, /100dvh/);
 });

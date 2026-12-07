@@ -1,14 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { STAFF_LEVELS, STAFF_TEAMS, type StaffLevel, type StaffTeam } from "@/lib/staff-access";
 
 type CreateUserBody = {
   name?: string;
   email?: string;
   role?: "operations" | "admin";
-  team?: string | null;
-  level?: string | null;
-  employeeId?: string | null;
 };
 
 function generateTemporaryPassword() {
@@ -62,12 +58,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Enter a valid name, email and role (operations or admin)." }, { status: 400 });
   }
 
-  const team = role === "operations" && body.team ? String(body.team) : null;
-  const level = role === "operations" && team ? String(body.level || "") : null;
-  if (team && !STAFF_TEAMS.includes(team as StaffTeam)) return NextResponse.json({ error: "Choose Vendor Growth, Customer Experience or Finance." }, { status: 400 });
-  if (team && !STAFF_LEVELS.includes(level as StaffLevel)) return NextResponse.json({ error: "Choose Executive or Manager for a team member." }, { status: 400 });
-  const employeeId = body.employeeId ? String(body.employeeId).trim().slice(0, 40) : null;
-
   const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const temporaryPassword = generateTemporaryPassword();
 
@@ -79,7 +69,7 @@ export async function POST(request: Request) {
   });
   if (created.error) return NextResponse.json({ error: created.error.message }, { status: 400 });
 
-  const profile = await admin.from("profiles").upsert({ id: created.data.user.id, full_name: name, role, staff_team: team, staff_level: level, employee_id: employeeId }, { onConflict: "id" });
+  const profile = await admin.from("profiles").upsert({ id: created.data.user.id, full_name: name, role }, { onConflict: "id" });
   if (profile.error) return NextResponse.json({ error: profile.error.message }, { status: 500 });
 
   await admin.from("audit_logs").insert({

@@ -258,11 +258,11 @@ test("ShePlates She Agent – UC-01: Customer Ordering", async (t) => {
     assert.match(agentRouteSource, /கூடையில் சேர்|ஆர்டர் செய்/);
   });
 
-  await t.test("1.13 AI fair use, failure resilience and retry", () => {
-    // She Agent uses a daily fair-use limit for vendors, not credits
-    assert.match(agentRouteSource, /checkVendorAiUse/);
-    assert.match(agentRouteSource, /recordVendorAiUse/);
-    assert.doesNotMatch(agentRouteSource, /Insufficient AI credits|checkVendorAiCredits/);
+  await t.test("1.13 AI credits, failure resilience and retry", () => {
+    // She agent AI action cost integration
+    assert.match(agentRouteSource, /checkVendorAiCredits/);
+    assert.match(agentRouteSource, /deductVendorAiCredits/);
+    assert.match(agentRouteSource, /Insufficient AI credits/);
 
     // Retry capability
     assert.match(uiSource, /Try again/);

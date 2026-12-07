@@ -17,7 +17,7 @@ test("Vendor Profile Edit: designation options, EditVendorProfileDialog, and Rep
 
   // EditVendorProfileDialog exists and is wired
   assert.ok(sheplates.includes("export function EditVendorProfileDialog"));
-  assert.ok(sheplates.includes("Edit Store Profile") || sheplates.includes("Edit Store & Representative Profile") || sheplates.includes("Edit Profile &amp; Branding"));
+  assert.ok(sheplates.includes("Edit Store Profile") || sheplates.includes("Edit Store & Representative Profile"));
   assert.ok(sheplates.includes("Representative Designation"));
   assert.ok(sheplates.includes("saveLiveVendorProfile"));
 
@@ -34,15 +34,12 @@ test("Compliance Step: dropdown selector for compliance documents", () => {
   assert.ok(compliance.includes("Next:"));
 });
 
-test("Food Drops: the disabled claim button is a muted teal-grey, not orange or pink", () => {
+test("Food Drops: Available at 8 PM button uses warm peach-orange #E1AE9B instead of pink", () => {
   const discover = fs.readFileSync("components/customer-v2/discover.tsx", "utf8");
   const profile = fs.readFileSync("components/customer-v2/profile.tsx", "utf8");
 
-  assert.match(discover, /bg-\[#8FA9AB\]/);
-  assert.match(profile, /bg-\[#8FA9AB\]/);
-  assert.doesNotMatch(discover, /bg-\[#E1AE9B\]/, "the orange is gone");
-  assert.doesNotMatch(profile, /bg-\[#E1AE9B\]/, "the orange is gone");
-  assert.match(discover, /Opens at 6 PM/);
+  assert.match(discover, /bg-\[#E1AE9B\]/);
+  assert.match(profile, /bg-\[#E1AE9B\]/);
   assert.doesNotMatch(discover, /bg-\[#E[9|B|8][0-9A-Fa-f]{4}\]/, "No pink buttons in discover");
 });
 

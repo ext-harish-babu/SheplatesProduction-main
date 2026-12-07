@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { staffGuard } from "@/lib/staff-guard";
 import { createClient } from "@supabase/supabase-js";
 
 type InviteBody = { email?: string; name?: string; businessName?: string };
@@ -26,9 +25,6 @@ export async function POST(request: Request) {
   if (authError || !authData.user) return NextResponse.json({ error: "Unauthorised." }, { status: 401 });
   const { data: callerProfile } = await caller.from("profiles").select("role").eq("id", authData.user.id).single();
   if (!callerProfile || !["operations", "admin"].includes(callerProfile.role)) return NextResponse.json({ error: "Only Operations or Super Admin can invite vendors." }, { status: 403 });
-
-  const denied = await staffGuard(caller, { module: "vendor_onboarding", need: "write" });
-  if (denied) return denied;
 
   const body = await request.json() as InviteBody;
   const email = body.email?.trim().toLowerCase();

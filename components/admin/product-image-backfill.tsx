@@ -20,19 +20,15 @@ export function ProductImageBackfill() {
 
   async function run() {
     setBusy(true); setNote("");
-    const skipped: string[] = [];
-    let drawn = 0;
     try {
-      for (let round = 0; round < 120; round += 1) {
-        const result = await runProductImageBackfill(1, skipped);
-        drawn += result.generated + result.reused;
-        skipped.push(...result.failedKeys);
-        setGap((current) => ({ products: result.remainingProducts, kinds: current ? Math.max(result.remainingKinds + skipped.length, 0) : result.remainingKinds }));
-        setNote(`${drawn} picture${drawn === 1 ? "" : "s"} created${skipped.length ? `, ${skipped.length} product name${skipped.length === 1 ? "" : "s"} could not be illustrated` : ""}…`);
-        if (result.message && /limit|unavailable|not set up/i.test(result.message)) { setNote(`${drawn} created. ${result.message}`); break; }
-        if (result.remainingKinds === 0) { setNote(skipped.length ? `${drawn} pictures created. ${skipped.length} product name${skipped.length === 1 ? "" : "s"} could not be illustrated; upload a photo for those.` : "Every product now has a picture."); break; }
+      for (let round = 0; round < 80; round += 1) {
+        const result = await runProductImageBackfill(2);
+        setGap({ products: result.remainingProducts, kinds: result.remainingKinds });
+        if (result.message) { setNote(result.message); break; }
+        if (result.remainingKinds === 0) { setNote("Every product now has a picture."); break; }
+        if (result.generated + result.reused === 0) { setNote("Some products could not be illustrated. Check their names."); break; }
       }
-    } catch (error) { setNote(`${drawn} created. ${errorMessage(error, "The images could not be created.")}`); }
+    } catch (error) { setNote(errorMessage(error, "The images could not be created.")); }
     finally { setBusy(false); }
   }
 

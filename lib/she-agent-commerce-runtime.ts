@@ -15,7 +15,6 @@ export type KitchenConflict = {
 };
 
 import type { SelectableOrder } from "@/lib/ai-conversation-server";
-import type { AgentBooking } from "@/lib/agent-booking";
 
 export type CommerceResult = {
   reply: string;
@@ -24,8 +23,6 @@ export type CommerceResult = {
   selectedProductIds: string[];
   basketProductIds: string[];
   basketItems?: BasketItem[];
-  /** A repeating delivery the customer asked for. The app opens the schedule form with these values; the customer confirms and pays. */
-  booking?: AgentBooking | null;
   removeProductIds: string[];
   navigateTo: "" | "Marketplace" | "Cart" | "My schedule" | "Monthly requirement" | "My quotations" | "Orders" | "Profile & food" | "Ticket centre";
   clarifyingQuestion: string;
@@ -82,16 +79,21 @@ type ToolDefinition =
     };
 
 function normalizeTool(tool: ToolDefinition) {
-  if ("function" in tool && tool.function) return { type: "function", function: tool.function };
-  const flat = tool as { type: "function"; name: string; description: string; parameters: Record<string, unknown>; strict?: true };
-  return {
-    type: "function",
-    function: {
+  let fn: { name: string; description: string; parameters: Record<string, unknown>; strict?: boolean };
+  if ("function" in tool && tool.function) {
+    fn = { ...tool.function };
+  } else {
+    const flat = tool as { type: "function"; name: string; description: string; parameters: Record<string, unknown>; strict?: boolean };
+    fn = {
       name: flat.name,
       description: flat.description,
       parameters: flat.parameters,
       strict: flat.strict,
-    },
+    };
+  }
+  return {
+    type: "function" as const,
+    function: fn,
   };
 }
 
@@ -151,11 +153,11 @@ function customerTools(): ToolDefinition[] {
           query: { type: "string", description: "Optional product/vendor/category words to match. Use an empty string when filters alone express the request." },
           category: { type: "string", description: "Optional exact or partial category." },
           vendor: { type: "string", description: "Optional vendor name." },
-          max_price: { type: "number", description: "Maximum price for one item when the request implies one. Use 0 when there is no price limit." },
-          max_calories: { type: "number", description: "Maximum calories per selling pack. Use 0 when there is no limit." },
+          max_price: { type: "number", description: "Maximum price for one item when the request implies one." },
+          max_calories: { type: "number", description: "Maximum calories per selling pack." },
           min_protein: { type: "number", description: "Minimum protein grams per selling pack." },
           dietary_tags: { type: "array", items: { type: "string" }, description: "Dietary tags the item should match." },
-          max_distance_km: { type: "number", description: "Optional maximum distance in kilometres. Use 0 when there is no limit." },
+          max_distance_km: { type: "number", description: "Optional maximum distance in kilometres." },
           sort_by: { type: "string", enum: ["relevance", "price_low", "calories_low", "protein_high", "distance_low"] },
           limit: { type: "integer", minimum: 1, maximum: 12 },
         },
@@ -226,7 +228,7 @@ function operationsTools(admin: boolean): ToolDefinition[] {
   const base: ToolDefinition[] = [
     { type: "function", name: "get_operational_summary", description: "Get a compact operational summary across the records authorised for Operations.", parameters: { type: "object", additionalProperties: false, properties: {}, required: [] }, strict: true },
     { type: "function", name: "search_operational_orders", description: "Search authorised platform orders by status, vendor/customer reference or free text.", parameters: { type: "object", additionalProperties: false, properties: { query: { type: "string" }, status: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 50 } }, required: ["query", "status", "limit"] }, strict: true },
-    { type: "function", name: "search_vendors", description: "Search authorised vendor operational records. Use verification_status to list vendors by their verification state: 'submitted' means waiting for verification (pending review), 'verified' means approved, 'draft' means not yet submitted, 'rejected' means turned down. Use an empty string for any state.", parameters: { type: "object", additionalProperties: false, properties: { query: { type: "string", description: "Words to match in the vendor name, category, area or any field. Empty for no text filter." }, verification_status: { type: "string", description: "One of: submitted, verified, draft, rejected, or empty for any." }, operational_status: { type: "string", description: "One of: active, inactive, paused, or empty for any." }, limit: { type: "integer", minimum: 1, maximum: 50 } }, required: ["query", "verification_status", "operational_status", "limit"] }, strict: true },
+    { type: "function", name: "search_vendors", description: "Search authorised vendor operational records.", parameters: { type: "object", additionalProperties: false, properties: { query: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 50 } }, required: ["query", "limit"] }, strict: true },
     { type: "function", name: "get_operational_exceptions", description: "Get cancellations, payment/payout states and open support tickets that may need operational attention.", parameters: { type: "object", additionalProperties: false, properties: { limit: { type: "integer", minimum: 1, maximum: 50 } }, required: ["limit"] }, strict: true },
   ];
   if (admin) base.push(
@@ -237,23 +239,14 @@ function operationsTools(admin: boolean): ToolDefinition[] {
 }
 
 function toolsForRole(role: Role) {
-  const defined = role === "customer" ? customerTools() : role === "vendor" ? vendorTools() : operationsTools(role === "admin");
-  // The chat endpoint expects each tool as { type, function: { name, ... } }; the flat form is rejected with a 422,
-  // and She Agent would then silently fall back to its simple rule-based answers.
-  return defined.map((tool) => normalizeTool(tool));
+  return role === "customer" ? customerTools() : role === "vendor" ? vendorTools() : operationsTools(role === "admin");
 }
 
 function filterSearch(products: Record<string, unknown>[], args: Record<string, unknown>) {
   const query = text(args.query).toLowerCase();
-  const askedCategory = text(args.category).toLowerCase();
-  const askedVendor = text(args.vendor).toLowerCase();
-  // The model sometimes puts a dish word in the category or vendor field ("tiffin" as a category). A category or vendor that does not
-  // exist in the catalogue is treated as ordinary search words instead of a filter that would hide everything.
-  const knownCategories = products.map((row) => compactProduct(row).category.toLowerCase());
-  const knownVendors = products.map((row) => compactProduct(row).vendor_name.toLowerCase());
-  const category = askedCategory && knownCategories.some((c) => c.includes(askedCategory)) ? askedCategory : "";
-  const vendor = askedVendor && knownVendors.some((v) => v.includes(askedVendor)) ? askedVendor : "";
-  const terms = [query, askedCategory && !category ? askedCategory : "", askedVendor && !vendor ? askedVendor : ""].join(" ").split(/\s+/).filter((term) => term.length > 1);
+  const terms = query.split(/\s+/).filter((term) => term.length > 1);
+  const category = text(args.category).toLowerCase();
+  const vendor = text(args.vendor).toLowerCase();
   const maxPrice = number(args.max_price, -1);
   const maxCalories = number(args.max_calories, -1);
   const minProtein = number(args.min_protein, -1);
@@ -270,11 +263,10 @@ function filterSearch(products: Record<string, unknown>[], args: Record<string, 
     if (terms.length && score === 0) return false;
     if (category && !compact.category.toLowerCase().includes(category)) return false;
     if (vendor && !compact.vendor_name.toLowerCase().includes(vendor)) return false;
-    // The model's answer format forces every field, so it sends 0 to mean "no limit". Only a positive number is a real limit.
-    if (maxPrice > 0 && compact.price > maxPrice) return false;
-    if (maxCalories > 0 && (!compact.nutrition_available || compact.calories > maxCalories)) return false;
-    if (minProtein > 0 && compact.protein_g < minProtein) return false;
-    if (maxDistance > 0 && compact.distance_km > maxDistance) return false;
+    if (maxPrice >= 0 && compact.price > maxPrice) return false;
+    if (maxCalories >= 0 && (!compact.nutrition_available || compact.calories > maxCalories)) return false;
+    if (minProtein >= 0 && compact.protein_g < minProtein) return false;
+    if (maxDistance >= 0 && compact.distance_km > maxDistance) return false;
     if (tags.length && !tags.every((tag) => haystack.includes(tag))) return false;
     return true;
   });
@@ -293,10 +285,9 @@ function executeTool(role: Role, context: Record<string, unknown>, name: string,
     const products = asObjects(context.availableProducts);
     if (name === "search_catalogue") {
       const items = filterSearch(products, args);
-      const locationSet = context.locationSet !== false;
-      return { count: items.length, items, source: "current_serviceable_marketplace", location_set: locationSet, ...(items.length === 0 && !locationSet ? { note: "The customer has not saved a delivery location, so nearby items cannot be found yet. Ask them to confirm their delivery location." } : {}) };
+      return { count: items.length, items, source: "current_serviceable_marketplace" };
     }
-    if (name === "get_customer_context") return { preferences: context.preferences || null, remembered_preferences: context.memory || [], delivery_location_saved: context.locationSet !== false };
+    if (name === "get_customer_context") return { preferences: context.preferences || null, remembered_preferences: context.memory || [] };
     if (name === "get_current_cart") {
       const productMap = new Map<string, ReturnType<typeof compactProduct>>();
       for (const row of products) {
@@ -326,7 +317,7 @@ function executeTool(role: Role, context: Record<string, unknown>, name: string,
         return { ...compact, quantity, line_total: lineTotal, valid: true };
       });
       total = Math.round(total * 100) / 100;
-      return { items, total, currency: "INR", within_budget: budget <= 0 || total <= budget + 0.001, budget: budget <= 0 ? null : budget, requires_customer_confirmation: true };
+      return { items, total, currency: "INR", within_budget: budget < 0 || total <= budget + 0.001, budget: budget < 0 ? null : budget, requires_customer_confirmation: true };
     }
     if (name === "get_order_history") {
       const limit = Math.max(1, Math.min(20, Math.floor(number(args.limit, 10))));
@@ -399,9 +390,7 @@ function executeTool(role: Role, context: Record<string, unknown>, name: string,
     }
     if (name === "search_vendors") {
       const query = text(args.query).toLowerCase(); const limit = Math.max(1, Math.min(50, Math.floor(number(args.limit, 20))));
-      const verification = text(args.verification_status).toLowerCase(); const operational = text(args.operational_status).toLowerCase();
-      const all = asObjects(context.vendors).filter((row) => (!verification || text(row.verification_status).toLowerCase() === verification) && (!operational || text(row.operational_status).toLowerCase() === operational));
-      const rows = all.filter((row) => !query || Object.values(row).map(text).join(" ").toLowerCase().includes(query)).slice(0, limit);
+      const rows = asObjects(context.vendors).filter((row) => !query || Object.values(row).map(text).join(" ").toLowerCase().includes(query)).slice(0, limit);
       return { count: rows.length, vendors: rows };
     }
     if (name === "get_operational_exceptions") {
@@ -411,7 +400,7 @@ function executeTool(role: Role, context: Record<string, unknown>, name: string,
     if (role === "admin" && name === "get_campaigns") return { campaigns: context.campaigns || [], platformSettings: context.platformSettings || [] };
     if (role === "admin" && name === "get_governance_summary") return { audit: asObjects(context.audit).slice(0, 50), vendorPlans: context.vendorPlans || [], assistantActions: asObjects(context.assistantActions).slice(0, 50) };
   }
-  return { error: "Tool is not available in this role workspace.", available_tools: toolsForRole(role).map((tool) => (tool as { function?: { name?: string } }).function?.name).filter(Boolean) };
+  return { error: "Tool is not available in this role workspace." };
 }
 
 function functionCalls(response: UruvChatResponse): ToolCall[] {
@@ -456,21 +445,6 @@ function finalSchema(role: Role) {
   };
   const required = ["reply", "intent", "budget", "selectedProductIds", "basketProductIds", "removeProductIds", "navigateTo", "clarifyingQuestion", "requiresPhoto", "targetOrderId", "createTicket", "ticketSubject", "ticketCategory", "ticketPriority"];
   if (role === "customer") {
-    // Quantities for the basket, and a repeating delivery (booking). The app, not the model, performs both: the basket is saved
-    // and the schedule form is opened pre-filled, and the customer pays on the payment page.
-    properties.basketItems = { type: "array", maxItems: 8, items: { type: "object", additionalProperties: false, properties: { productId: { type: "string" }, quantity: { type: "number" } }, required: ["productId", "quantity"] } };
-    properties.booking = {
-      type: "object", additionalProperties: false,
-      properties: {
-        kind: { type: "string", enum: ["none", "repeat"] },
-        productId: { type: "string" }, quantity: { type: "number" },
-        recurrence: { type: "string", enum: ["Once", "Daily", "Weekly", "Custom"] },
-        weekdays: { type: "array", items: { type: "string", enum: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] } },
-        startDate: { type: "string" }, endDate: { type: "string" },
-      },
-      required: ["kind", "productId", "quantity", "recurrence", "weekdays", "startDate", "endDate"],
-    };
-    required.push("basketItems", "booking");
     properties.memoryUpdates = { type: "array", maxItems: 5, items: { type: "object", additionalProperties: false, properties: { key: { type: "string", enum: [...MEMORY_KEYS] }, value: { type: "string" }, confidence: { type: "number" } }, required: ["key", "value", "confidence"] } };
     required.push("memoryUpdates");
   }
@@ -495,10 +469,10 @@ function withoutFastParams(payload: Record<string, unknown>) {
 }
 
 /** One model call may take this long (including reading its stream). A hung provider then fails quickly and falls back to the grounded copilot instead of leaving the chat on "Working on the best options". */
-const MODEL_CALL_TIMEOUT_MS = Number(process.env.AGENT_MODEL_TIMEOUT_MS || 75000);
+const MODEL_CALL_TIMEOUT_MS = Number(process.env.AGENT_MODEL_TIMEOUT_MS || 15000);
 
 async function postResponses(apiKey: string, payload: Record<string, unknown>) {
-  const response = await fetch(`${apiBase()}/chat/completions`, {
+  const response = await fetch(`${apiBase(apiKey)}/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -535,32 +509,8 @@ export function extractPartialReply(partial: string): string {
   return out;
 }
 
-type StreamedToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
-
-/**
- * Folds one streamed chunk of tool calls into the calls collected so far. Providers send the tool name differently: some once, some in
- * pieces, and the gateway repeats the whole name in later chunks. Adding every repeat made "search_catalogue" into "search_cataloguesearch_catalogue",
- * which no tool matched, so the agent could not search and answered "I can't check the catalogue" (only when the reply was streamed).
- * The arguments are always sent in pieces, so those are joined.
- */
-export function mergeToolCallDeltas(
-  acc: StreamedToolCall[],
-  deltas: Array<{ index?: number; id?: string; type?: string; function?: { name?: string; arguments?: string } }>,
-) {
-  for (const tc of deltas) {
-    const idx = tc.index ?? acc.length;
-    if (!acc[idx]) acc[idx] = { id: tc.id || "", type: "function", function: { name: "", arguments: "" } };
-    const call = acc[idx];
-    if (tc.id) call.id = tc.id;
-    const name = tc.function?.name;
-    if (name && name !== call.function.name && !call.function.name.endsWith(name)) call.function.name = name.startsWith(call.function.name) ? name : call.function.name + name;
-    if (tc.function?.arguments) call.function.arguments += tc.function.arguments;
-  }
-  return acc;
-}
-
 async function postResponsesStream(apiKey: string, payload: Record<string, unknown>, onText: (textSoFar: string) => void) {
-  const response = await fetch(`${apiBase()}/chat/completions`, {
+  const response = await fetch(`${apiBase(apiKey)}/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", Accept: "text/event-stream" },
     body: JSON.stringify({ ...payload, stream: true }),
@@ -578,7 +528,7 @@ async function postResponsesStream(apiKey: string, payload: Record<string, unkno
   const decoder = new TextDecoder();
   let buffer = "";
   let text = "";
-  const toolCallsAcc: StreamedToolCall[] = [];
+  const toolCallsAcc: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }> = [];
   let finished: UruvChatResponse | null = null;
   const handle = (block: string) => {
     const dataLine = block.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).join("");
@@ -604,7 +554,17 @@ async function postResponsesStream(apiKey: string, payload: Record<string, unkno
     const deltaText = event.choices?.[0]?.delta?.content;
     if (typeof deltaText === "string") { text += deltaText; onText(text); }
     const deltaCalls = event.choices?.[0]?.delta?.tool_calls;
-    if (Array.isArray(deltaCalls)) mergeToolCallDeltas(toolCallsAcc, deltaCalls);
+    if (Array.isArray(deltaCalls)) {
+      for (const tc of deltaCalls) {
+        const idx = tc.index ?? toolCallsAcc.length;
+        if (!toolCallsAcc[idx]) {
+          toolCallsAcc[idx] = { id: tc.id || "", type: "function", function: { name: tc.function?.name || "", arguments: "" } };
+        }
+        if (tc.id) toolCallsAcc[idx].id = tc.id;
+        if (tc.function?.name) toolCallsAcc[idx].function.name += tc.function.name;
+        if (tc.function?.arguments) toolCallsAcc[idx].function.arguments += tc.function.arguments;
+      }
+    }
     if (event.choices?.[0]?.finish_reason) {
       finished = {
         choices: [
@@ -668,7 +628,7 @@ async function callResponses(apiKey: string, payload: Record<string, unknown>, o
 
 function instructionsForRole(role: Role) {
   const shared = `You are She Agent, Sheplates' natural agentic-commerce assistant. Understand normal human language semantically; never require command phrases. You achieve commerce outcomes by using the available business tools whenever current Sheplates facts are needed. Never invent a product, price, vendor, availability, nutrition value, order, schedule, quotation, payment state or business fact. Do not answer a current-data question from memory when a relevant business tool can verify it. Keep responses concise, natural and useful. Do not mention internal implementation, databases, APIs, model providers, tool protocols or developer configuration. Consequential actions remain human-confirmed.`;
-  if (role === "customer") return `${shared} You are scoped to this signed-in customer only. Support English and Tamil naturally (e.g. பால், முட்டை, கூடையில் சேர், ஆர்டர் செய்). For product discovery, use search_catalogue to return verified, active and open vendor products within service radius. When the customer asks to list or view vendors, kitchens, sellers or home chefs, call list_vendors to present the verified kitchens and their offerings; do not return product IDs in selectedProductIds for vendor-listing questions. If the customer request is unclear (e.g. 'Add an item'), ask which product they would like and offer suggestions in selectedProductIds. If multiple products match (e.g. 'Add eggs'), return the matching candidates in selectedProductIds and ask the customer to choose. When adding products with specific quantities (e.g. 'Add 3 packs of A2 milk'), validate stock availability and return the requested quantity. Understand the one-kitchen-per-order rule: if current cart already has items from Kitchen A and the customer requests Kitchen B, explain the restriction and offer to keep current cart or start a new cart, never replacing without confirmation. For out-of-stock or not-found items, explain unavailability clearly and suggest alternatives. For 'Place my order' or checkout, validate the cart and set navigateTo to Cart. For a multi-item recommendation, normally search first and then validate the proposed basket with build_cart. Use get_current_cart before answering basket/cart questions. When the customer naturally asks you to add, order, buy, keep, put, or remove products, use the catalogue/cart tools as needed and return the exact live product IDs in basketProductIds/removeProductIds; basketProductIds means the app should persist those items into the customer's saved cart, and navigateTo should normally be Cart when the customer wants to review or checkout. Do not claim that something was added unless the IDs are returned for the app to persist. Use get_customer_context for personalization when useful, not as a substitute for live catalogue search. Use get_order_history for previous/recent purchases and get_order_status for a specific/next/latest order; never invent past food names. Use get_schedules and get_quotations for those questions. If the user says 'near me', 'available', 'low calorie', 'under a budget', 'healthy', 'something for me', or any equivalent natural wording, infer the constraints and call the appropriate tools rather than asking the user to reformulate. Never treat missing nutrition as zero calories or zero protein; nutrition_available=false means nutrition is pending and must not be ranked as a low-calorie or high-protein choice. Use exact item IDs returned by tools in selectedProductIds/basketProductIds. BOOKING AND PAYMENT: when the customer wants to book, order or buy something, help them finish quickly. Find the product with search_catalogue; if several match, ask which one; if the quantity is not stated, ask how many (default 1 only when they said "one" or "a"). Once the product and quantity are clear, return it in basketItems with the exact product id and quantity (and in basketProductIds), set intent to add_to_basket and navigateTo to Cart, and tell the customer in one or two sentences that you added it and they only need to review the delivery details and tap pay on the payment page. For a repeating delivery ("every morning", "daily for 5 days", "every Monday and Thursday", "for a week"), do not use the basket: set booking.kind to "repeat" with the product id, quantity, recurrence (Once, Daily, Weekly or Custom with weekdays), startDate (default tomorrow, never today or earlier, at most 15 days ahead) and endDate (empty if none), set intent to navigate, and tell the customer you have opened the schedule form filled in for them to review and pay. Use booking.kind "none" with empty values otherwise. You never place the order, never take payment and never say the order is placed, booked or paid: the customer always does the final confirmation and the payment themselves. Treat "yes", "ok", "book it", "go ahead" as agreement with the product and quantity you just proposed. DELIVERY LOCATION: if search_catalogue returns no items and location_set is false (or get_customer_context says delivery_location_saved is false), the customer has not confirmed a delivery location. Say that plainly (ask them to confirm their delivery location using the location button at the top of the page) and do NOT say that nothing is available in their area. If a search returns nothing and the location is saved, say nothing matches right now and offer to search differently. ALLERGIES AND REAL PRODUCTS: before recommending, adding or booking food, check the customer's allergies and dislikes with get_customer_context. Never suggest, add or book an item whose name, description or tags contain one of the customer's allergens; if they ask for such an item, warn them clearly and offer a safe alternative from the search results. Every product you name anywhere in your reply or clarifyingQuestion must be a product that a tool returned in this conversation: never invent or guess product names such as 'similar snacks', and when nothing matches, say so and offer to search again. Never reveal another customer's data. memoryUpdates may contain only stable, non-sensitive shopping preferences that the customer explicitly states or repeatedly confirms.`;
+  if (role === "customer") return `${shared} You are scoped to this signed-in customer only. Support English and Tamil naturally (e.g. பால், முட்டை, கூடையில் சேர், ஆர்டர் செய்). For product discovery, use search_catalogue to return verified, active and open vendor products within service radius. When the customer asks to list or view vendors, kitchens, sellers or home chefs, call list_vendors to present the verified kitchens and their offerings; do not return product IDs in selectedProductIds for vendor-listing questions. If the customer request is unclear (e.g. 'Add an item'), ask which product they would like and offer suggestions in selectedProductIds. If multiple products match (e.g. 'Add eggs'), return the matching candidates in selectedProductIds and ask the customer to choose. When adding products with specific quantities (e.g. 'Add 3 packs of A2 milk'), validate stock availability and return the requested quantity. Understand the one-kitchen-per-order rule: if current cart already has items from Kitchen A and the customer requests Kitchen B, explain the restriction and offer to keep current cart or start a new cart, never replacing without confirmation. For out-of-stock or not-found items, explain unavailability clearly and suggest alternatives. For 'Place my order' or checkout, validate the cart and set navigateTo to Cart. For a multi-item recommendation, normally search first and then validate the proposed basket with build_cart. Use get_current_cart before answering basket/cart questions. When the customer naturally asks you to add, order, buy, keep, put, or remove products, use the catalogue/cart tools as needed and return the exact live product IDs in basketProductIds/removeProductIds; basketProductIds means the app should persist those items into the customer's saved cart, and navigateTo should normally be Cart when the customer wants to review or checkout. Do not claim that something was added unless the IDs are returned for the app to persist. Use get_customer_context for personalization when useful, not as a substitute for live catalogue search. Use get_order_history for previous/recent purchases and get_order_status for a specific/next/latest order; never invent past food names. Use get_schedules and get_quotations for those questions. If the user says 'near me', 'available', 'low calorie', 'under a budget', 'healthy', 'something for me', or any equivalent natural wording, infer the constraints and call the appropriate tools rather than asking the user to reformulate. Never treat missing nutrition as zero calories or zero protein; nutrition_available=false means nutrition is pending and must not be ranked as a low-calorie or high-protein choice. Use exact item IDs returned by tools in selectedProductIds/basketProductIds. Never reveal another customer's data. memoryUpdates may contain only stable, non-sensitive shopping preferences that the customer explicitly states or repeatedly confirms.`;
   if (role === "vendor") return `${shared} You are scoped to this signed-in vendor only. Use vendor tools to answer about this store, its catalogue, stock, own orders, RFQs, staff and payouts. Never reveal another vendor's private records.`;
   if (role === "operations") return `${shared} You are scoped to authorised operational records. You may analyse cross-platform operational data through Operations tools, but do not claim Super Admin governance access.`;
   return `${shared} You are scoped to authorised Super Admin records. You may use operational and governance tools to analyse the platform, while leaving consequential actions for explicit human confirmation.`;
@@ -685,7 +645,8 @@ export async function runToolDrivenCommerceAgent(args: {
   /** Called with the reply text so far while the model is still writing it. */
   onReply?: (replySoFar: string) => void;
 }) {
-  const tools = toolsForRole(args.role);
+  const rawTools = toolsForRole(args.role);
+  const tools = rawTools.map((t) => normalizeTool(t));
   const instructions = instructionsForRole(args.role);
   const recent = args.history.slice(-12).map((item) => ({ role: item.role === "agent" ? "assistant" : "user", content: item.text, shown_product_ids: item.productIds || [] }));
   const schema = finalSchema(args.role);
@@ -702,53 +663,40 @@ export async function runToolDrivenCommerceAgent(args: {
       parallel_tool_calls: true,
       response_format: { type: "json_schema", json_schema: { name: "sheplates_commerce_result", strict: true, schema } },
     };
-    payload.parallel_tool_calls = true;
-    payload.response_format = { type: "json_schema", json_schema: { name: "sheplates_commerce_result", strict: true, schema } };
     return payload;
   };
-  let activeModel = args.model || process.env.AI_MODEL || process.env.URUV_MODEL || "uruv-light";
+  let activeModel = args.model || process.env.AI_MODEL || process.env.URUV_MODEL || "uruv-chat";
   let response: UruvChatResponse;
   try {
     response = await callResponses(args.apiKey, initialPayload(activeModel), onText);
   } catch (error) {
     const typed = error as Error & { status?: number };
-    const fallbackModel = process.env.AI_MODEL || process.env.URUV_MODEL || "uruv-light";
+    const fallbackModel = process.env.AI_MODEL || process.env.URUV_MODEL || "uruv-chat";
     if (activeModel !== fallbackModel && (typed.status === 400 || typed.status === 404)) {
       activeModel = fallbackModel;
       response = await callResponses(args.apiKey, initialPayload(activeModel), onText);
     } else throw error;
   }
 
-  // The conversation the model sees grows with every round: each round adds the model's tool calls and their results, so what it found
-  // in round 1 is still there in round 2 and 3. (Sending only the latest round made the model forget earlier lookups, loop, and give up.)
-  const transcript: Array<Record<string, unknown>> = [
-    { role: "system", content: instructions },
-    { role: "user", content: `Recent conversation: ${JSON.stringify(recent)}\nCurrent user message: ${args.message}` },
-  ];
-  const runToolRound = async (calls: ToolCall[]) => {
-    const toolContext = await args.context;
-    transcript.push({ role: "assistant", tool_calls: calls.map((call) => ({ id: call.callId, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } })) });
-    for (const call of calls) {
-      const output = executeTool(args.role, toolContext, call.name, call.args);
-      if (process.env.AI_DEBUG) console.info("[She Agent] tool", call.name, JSON.stringify(call.args).slice(0, 160), "->", JSON.stringify(output).slice(0, 160));
-      transcript.push({ role: "tool", tool_call_id: call.callId, content: JSON.stringify(output) });
-    }
-  };
-  const answerFormat = { type: "json_schema", json_schema: { name: "sheplates_commerce_result", strict: true, schema } };
-
   for (let round = 0; round < 6; round++) {
     const calls = functionCalls(response);
-    if (process.env.AI_DEBUG) console.info("[She Agent] round", round, "model asked for", calls.map((c) => c.name).join(",") || "no tools", "| streaming:", Boolean(onText));
     if (!calls.length) break;
-    await runToolRound(calls);
-    const roundPayload: Record<string, unknown> = { model: activeModel, messages: [...transcript], tools, tool_choice: "auto", parallel_tool_calls: true, response_format: answerFormat };
+    const toolContext = await args.context;
+    const outputs = calls.map((call) => ({ call_id: call.callId, output: JSON.stringify(executeTool(args.role, toolContext, call.name, call.args)) }));
+    const roundPayload: Record<string, unknown> = {
+      model: activeModel,
+      messages: [
+        { role: "system", content: instructions },
+        { role: "user", content: `Recent conversation: ${JSON.stringify(recent)}\nCurrent user message: ${args.message}` },
+        { role: "assistant", tool_calls: calls.map((call) => ({ id: call.callId, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } })) },
+        ...outputs.map((toolOutput) => ({ role: "tool", tool_call_id: toolOutput.call_id, content: toolOutput.output })),
+      ],
+      tools,
+      tool_choice: "auto",
+      parallel_tool_calls: true,
+      response_format: { type: "json_schema", json_schema: { name: "sheplates_commerce_result", strict: true, schema } },
+    };
     response = await callResponses(args.apiKey, roundPayload, onText);
-  }
-  // Still asking for tools after the last round: run them and make the model answer with what it has, instead of ending with no answer.
-  const pending = functionCalls(response);
-  if (pending.length) {
-    await runToolRound(pending);
-    response = await callResponses(args.apiKey, { model: activeModel, messages: [...transcript], tools, tool_choice: "none", response_format: answerFormat }, onText);
   }
 
   const refusal = extractRefusal(response);

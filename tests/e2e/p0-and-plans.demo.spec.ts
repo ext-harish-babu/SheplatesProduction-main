@@ -65,7 +65,7 @@ test("Super Admin sees the four plans with Annexure A prices", async ({ page }) 
   await openAs(page, "admin");
   await dismissTourIfOpen(page);
   await openStaffNavIfCollapsed(page);
-  await page.getByRole("button", { name: "Vendor plans" }).first().click({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Vendors and Plans" }).first().click({ timeout: 60_000 });
   for (const [name, price] of [["Taster", "499"], ["Crave", "699"], ["Thrive", "799"], ["Crown", "999"]]) {
     const card = page.locator("h3", { hasText: new RegExp(`^${name}$`) }).first().locator("xpath=ancestor::div[contains(@class,'surface-card')][1]");
     await expect(card).toContainText(price);

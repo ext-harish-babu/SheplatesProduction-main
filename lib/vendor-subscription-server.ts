@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { enqueueEmail } from "./email/outbox.ts";
-import { getPlanLimits, normalizePlanCode } from "./plans.ts";
+import { enqueueEmail } from "./email/outbox";
+import { getPlanLimits, normalizePlanCode } from "./plans";
+import { PLAN_INCLUDED_CREDITS } from "./ai-credits-config";
 
 export function verifyRazorpayCheckoutSignature(
   razorpayOrderId: string,
@@ -102,6 +103,7 @@ export async function confirmVendorSubscriptionPayment(
         billing_status: "paid",
         onboarding_status: "under_review",
         verification_status: "submitted",
+        ai_credits_balance: PLAN_INCLUDED_CREDITS[planCode] ?? limits.includedAiCredits,
         updated_at: paidAt,
       })
       .eq("id", vendorId);
@@ -111,6 +113,7 @@ export async function confirmVendorSubscriptionPayment(
       .update({
         plan_id: planLookup.data?.id || undefined,
         billing_status: "paid",
+        ai_credits_balance: PLAN_INCLUDED_CREDITS[planCode] ?? limits.includedAiCredits,
         updated_at: paidAt,
       })
       .eq("id", vendorId);

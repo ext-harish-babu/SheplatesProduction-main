@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { staffGuard } from "@/lib/staff-guard";
 import { createClient } from "@supabase/supabase-js";
 
 export const CURRENT_VENDOR_TERMS_VERSION = "1.0";
@@ -43,8 +42,6 @@ export async function POST(request: Request) {
   if (!profile || !["vendor", "operations", "admin"].includes(profile.role)) {
     return NextResponse.json({ error: "Vendor or authorized staff access is required." }, { status: 403 });
   }
-
-  if (profile.role !== "vendor") { const denied = await staffGuard(c.caller, { module: "vendor_onboarding", need: "write" }); if (denied) return denied; }
 
   let body: Record<string, unknown>;
   try {
@@ -171,33 +168,6 @@ export async function POST(request: Request) {
     }
     if (certificateStoragePath && !certificateStoragePath.startsWith(`${targetUserId}/`)) {
       return NextResponse.json({ error: "The certificate is not stored in the owner's folder." }, { status: 400 });
-    }
-
-    // A vendor who sends the application twice (a double click, or a retry after a slow answer) must not end up with two
-    // stores: the second request returns the application that is already in. A rejected application can be sent again.
-    if (profile.role === "vendor") {
-      const existing = await c.admin
-        .from("vendors")
-        .select("id,verification_status,terms_version,terms_accepted_at")
-        .eq("owner_id", targetUserId)
-        .eq("vendor_kind", "subscription")
-        .neq("verification_status", "rejected")
-        .order("created_at", { ascending: true })
-        .limit(1)
-        .maybeSingle();
-      if (existing.data) {
-        return NextResponse.json(
-          {
-            ok: true,
-            vendorId: existing.data.id as string,
-            alreadySubmitted: true,
-            termsAccepted: true,
-            termsVersion: (existing.data.terms_version as string | null) ?? termsVersion,
-            termsAcceptedAt: (existing.data.terms_accepted_at as string | null) ?? serverTimestamp,
-          },
-          { status: 200 }
-        );
-      }
     }
 
     // 2. Insert vendor record with verified terms acceptance & server-generated timestamp

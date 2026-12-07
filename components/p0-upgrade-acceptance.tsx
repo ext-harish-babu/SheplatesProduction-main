@@ -16,9 +16,6 @@ export function P0UpgradeAcceptance({ invitationId: initialInvitationId }: { inv
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [signedInAs, setSignedInAs] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
 
   useEffect(() => {
     const supabase = getSupabaseBrowserClient();
@@ -28,25 +25,9 @@ export function P0UpgradeAcceptance({ invitationId: initialInvitationId }: { inv
     }
     void supabase.auth.getSession().then(({ data, error: sessionError }) => {
       if (sessionError) setError(sessionError.message);
-      else if (data.session) { setReady(true); setSignedInAs(data.session.user.email || ""); }
+      else if (data.session) setReady(true);
     });
   }, []);
-
-  // The invited vendor signs in here so the invitation link is not lost on the way.
-  async function signIn(event: React.FormEvent) {
-    event.preventDefault();
-    const supabase = getSupabaseBrowserClient();
-    if (!supabase) return;
-    setBusy(true); setError("");
-    const { data, error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    setBusy(false);
-    if (signInError || !data.session) return setError("That email and password did not match. Check them and try again.");
-    setReady(true); setSignedInAs(data.session.user.email || ""); setPassword("");
-  }
-  async function useAnotherAccount() {
-    await getSupabaseBrowserClient()?.auth.signOut();
-    setReady(false); setSignedInAs(""); setError(""); setMessage("");
-  }
 
   async function accept() {
     setBusy(true);
@@ -99,20 +80,14 @@ export function P0UpgradeAcceptance({ invitationId: initialInvitationId }: { inv
       <p className="mt-3 text-sm leading-6 text-stone-600">
         This confirmation upgrades the existing P0 vendor record to the selected subscription plan. It does not create another vendor.
       </p>
-      {ready && signedInAs && <p className="mt-5 text-sm text-stone-700">Signed in as <b>{signedInAs}</b>. This must be the account the invitation was sent to. <button type="button" onClick={() => void useAnotherAccount()} className="font-black text-[#155F65] underline">Use another account</button></p>}
-      {!ready && <form onSubmit={(event) => void signIn(event)} className="mt-5 grid gap-3" aria-label="Sign in to accept the invitation">
-        <p className="text-sm text-stone-700">Sign in with the vendor account this invitation was sent to. You will return to this page.</p>
-        <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Vendor account email" className="h-11 rounded-xl border border-stone-300 px-3 text-sm" />
-        <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="h-11 rounded-xl border border-stone-300 px-3 text-sm" />
-        <button type="submit" disabled={busy} className="rounded-xl bg-[#155F65] px-5 py-3 text-sm font-black text-white disabled:opacity-50">{busy ? "Signing in…" : "Sign in"}</button>
-      </form>}
+      {!ready && !error && <p role="status" className="mt-5 text-sm text-stone-600">Waiting for the invitation session…</p>}
       {message && <p role="status" className="mt-5 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{message}</p>}
       {error && <p role="alert" className="mt-5 rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800">{error}</p>}
       <div className="mt-6 flex flex-wrap gap-3">
         <button type="button" onClick={() => void accept()} disabled={!ready || busy || Boolean(message)} className="rounded-xl bg-[#155F65] px-5 py-3 text-sm font-black text-white disabled:opacity-50">
           {busy ? "Validating invitation…" : "Confirm and upgrade"}
         </button>
-        <Link href="/" className="rounded-xl border border-stone-200 px-5 py-3 text-sm font-black text-stone-700">Back to Sheplates</Link>
+        <Link href="/" className="rounded-xl border border-stone-200 px-5 py-3 text-sm font-black text-stone-700">Go to sign in</Link>
       </div>
       <p className="mt-5 text-xs leading-5 text-stone-500">The server checks account identity, invitation expiry, vendor status, and Operations authorization before changing ownership or plan.</p>
     </section>

@@ -14,7 +14,6 @@ function sameSecret(given: string | null, secret: string) {
 // Scheduled job to run daily / hourly:
 // 1. Closes any schedules whose 15-day pause window has expired.
 // 2. Sends Day 7, Day 13, and Day 14 pause reminders.
-// 3. Expires unpaid orders older than 30 minutes (frees the stock they held).
 // Safe to run repeatedly (idempotent).
 export async function POST(request: Request) {
   const secret = process.env.CRON_SECRET;
@@ -37,9 +36,7 @@ export async function POST(request: Request) {
 
   try {
     const result = await processScheduleDeadlines(admin);
-    // Unpaid orders older than 30 minutes expire and give their Food Drop units back.
-    const expired = await admin.rpc("expire_unpaid_orders", { p_timeout_minutes: 30 });
-    return NextResponse.json({ ok: true, ...result, expiredUnpaidOrders: expired.error ? 0 : Number(expired.data || 0), expireError: expired.error?.message });
+    return NextResponse.json({ ok: true, ...result });
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 500 });
   }

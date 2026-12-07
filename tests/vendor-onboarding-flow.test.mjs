@@ -64,7 +64,7 @@ test("Changing a detail or plan invalidates agreement fingerprint", () => {
   assert.notEqual(fp1, fp3);
 });
 
-test("Plan configuration includes all 4 plans and GST (AI credits are not sold: the assistant is fair use)", () => {
+test("Plan configuration includes all 4 plans, GST, and AI credits", () => {
   const plans = getConfigurablePlans(18);
   assert.deepEqual(plans.map((p) => p.code), ["taster", "crave", "thrive", "crown"]);
   const crown = calculatePlanBilling("crown", 18);
@@ -72,7 +72,7 @@ test("Plan configuration includes all 4 plans and GST (AI credits are not sold: 
   assert.equal(crown.gstInr, 179.82);
   assert.equal(crown.totalInr, 1178.82);
   assert.equal(crown.totalPaise, 117882);
-  assert.equal("includedAiCredits" in crown, false);
+  assert.equal(crown.includedAiCredits, 800);
 });
 
 test("Onboarding status gating enforces step order", () => {

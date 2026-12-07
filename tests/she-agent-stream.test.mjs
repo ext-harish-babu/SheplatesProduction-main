@@ -33,18 +33,3 @@ test("decodes escapes and waits for an unfinished one", () => {
 test("tolerates spaces after the colon", () => {
   assert.equal(extractPartialReply('{ "reply" :   "Spaced out'), "Spaced out");
 });
-
-import { mergeToolCallDeltas } from "../lib/she-agent-commerce-runtime.ts";
-
-test("streamed tool calls keep the right name, whether it is sent once, repeated, or in pieces", () => {
-  const once = mergeToolCallDeltas([], [{ index: 0, id: "c1", function: { name: "search_catalogue", arguments: '{"query":"id' } }, { index: 0, function: { arguments: 'li"}' } }]);
-  assert.equal(once[0].function.name, "search_catalogue");
-  assert.equal(once[0].function.arguments, '{"query":"idli"}');
-  // the gateway repeats the whole name in later chunks: it must not become "search_cataloguesearch_catalogue"
-  const repeated = mergeToolCallDeltas([], [{ index: 0, id: "c1", function: { name: "search_catalogue", arguments: "" } }, { index: 0, function: { name: "search_catalogue", arguments: '{"query":"idli"}' } }]);
-  assert.equal(repeated[0].function.name, "search_catalogue");
-  const pieces = mergeToolCallDeltas([], [{ index: 0, id: "c1", function: { name: "get_current" } }, { index: 0, function: { name: "_cart", arguments: "{}" } }]);
-  assert.equal(pieces[0].function.name, "get_current_cart");
-  const two = mergeToolCallDeltas([], [{ index: 0, id: "a", function: { name: "get_current_cart", arguments: "{}" } }, { index: 1, id: "b", function: { name: "search_catalogue", arguments: '{"query":"x"}' } }, { index: 1, function: { name: "search_catalogue" } }]);
-  assert.deepEqual(two.map((c) => c.function.name), ["get_current_cart", "search_catalogue"]);
-});

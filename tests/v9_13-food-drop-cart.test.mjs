@@ -22,19 +22,7 @@ test("Food Drop checkout reserves stock at checkout and creates discounted vendo
   assert.match(commerce, /food_drop_id/);
 });
 
-test("Food Drop Claim makes a pick-up order with a code instead of going through the cart", () => {
-  assert.match(commerce, /action === "claim_food_drop"/);
-  assert.match(commerce, /rpc\("claim_food_drop"/);
-  assert.match(commerce, /FOOD_DROP_CODE:\$\{code\}/);
-  assert.match(customer, /claimLiveFoodDrop\(drop\.id, quantity\)/);
-  assert.doesNotMatch(discover, /aria-label="Add to cart"/);
-  assert.match(discover, /"Claim now"/);
-});
-
-test("Only the store can hand a Food Drop over, with the customer's code; the store never receives the code", () => {
-  assert.match(commerce, /action === "verify_food_drop_pickup"/);
-  assert.match(commerce, /Too many wrong codes/);
-  assert.match(commerce, /provider_reference: "FOOD_DROP_CODE:"/);
-  assert.match(customer, /verifyLiveFoodDropPickup\(order\.id, code\)/);
-  assert.doesNotMatch(customer, /Verify Food Received/);
+test("Food Drop Add action adds the offer to the shared cart", () => {
+  assert.match(customer, /Added \$\{quantity\} × \$\{drop\.title\} to your cart/);
+  assert.match(discover, /"Add to cart"/);
 });

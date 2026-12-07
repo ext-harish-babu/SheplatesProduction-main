@@ -28,6 +28,14 @@ export async function POST(request: Request) {
   const v = vendor.data as { id: string; name: string; owner_id: string } | null;
   const doc = AGREEMENT_DOCUMENTS.find((d) => d.id === row.document_id);
 
+  if (decision === "accepted" && v) {
+    // When every document is done, the existing Terms gate that Operations relies on is updated too.
+    const [sigs, ups] = await Promise.all([ctx.admin.from("vendor_signatures").select("document_id,document_version").eq("vendor_id", v.id), ctx.admin.from("vendor_signature_uploads").select("id,document_id,document_version,status,uploaded_at,review_note").eq("vendor_id", v.id)]);
+    if (agreementComplete(documentStatuses((sigs.data || []) as never[], (ups.data || []) as never[]))) {
+      const terms = AGREEMENT_DOCUMENTS.find((d) => d.id === "terms_conditions")!;
+      await ctx.admin.from("vendors").update({ terms_accepted: true, terms_version: terms.version, terms_accepted_at: now, terms_document_reference: terms.url, updated_at: now }).eq("id", v.id);
+    }
+  }
   await ctx.admin.from("audit_logs").insert({ actor_id: ctx.user.id, action: `vendor_signed_upload_${decision}`, entity_type: "vendor", entity_id: row.vendor_id, metadata: { document: row.document_id, note } }).then(() => null, () => null);
   if (v?.owner_id) {
     const owner = await ctx.admin.auth.admin.getUserById(v.owner_id);

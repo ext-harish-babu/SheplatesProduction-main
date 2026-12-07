@@ -19,8 +19,8 @@ test('She Agent uses a modern orbital visual mark without changing agent flow', 
   assert.match(app, /<SheAgent open=\{agentOpen\}/);
   assert.match(css, /sp-agent-launcher/);
   assert.match(css, /sp-agent-logo-bounce/);
-  assert.match(css, /\.sp-agent-launcher:hover,\s*\.sp-staff-agent-launcher:hover\s*\{[^}]*var\(--brand-primary-hover\)/s);
-  assert.match(css, /\.sp-staff-agent-launcher:hover\s*\{[^}]*rgba\(21,\s*95,\s*101/s);
+  assert.match(css, /\.sp-agent-launcher:hover\s*\{[^}]*linear-gradient/s);
+  assert.match(css, /\.sp-staff-agent-launcher:hover\s*\{[^}]*rgba\(35,122,69/s);
   assert.match(css, /sp-agent-panel/);
 });
 

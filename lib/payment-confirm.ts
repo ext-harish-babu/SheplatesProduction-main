@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { enqueueEmail } from "@/lib/email/outbox";
 import { insertOrderWithBilling, priceExistingSchedule } from "@/lib/schedule-billing";
-import { generateOrderVerificationCode, hashOrderVerificationCode, encryptOrderVerificationCode, orderCodeSecret } from "@/lib/order-verification";
+import { generateOrderVerificationCode, hashOrderVerificationCode, encryptOrderVerificationCode } from "@/lib/order-verification";
 
 /**
  * Confirms a paid order: marks the payment paid, confirms the order, starts its schedule (creating the remaining delivery
@@ -37,7 +37,7 @@ export async function confirmPaidOrder(admin: SupabaseClient, input: { razorpayO
   const expectedPaise = Math.round(Number(payment.amount) * 100);
   if (expectedPaise !== Math.round(input.amountPaise)) return { ok: false, reason: "amount_mismatch", detail: `expected ${expectedPaise}, got ${input.amountPaise}` };
 
-  const orderResult = await admin.from("orders").select("id,order_number,schedule_id,customer_id,vendor_id,customer_total,scheduled_date,scheduled_slot,fulfilment_mode,delivery_address,vendor_base_total,markup_total,tax_amount,delivery_fee,status,product_schedules(start_date,end_date,recurrence,weekdays),order_items(product_name,quantity,unit,vendor_base_price,markup_percent,customer_price)").eq("id", payment.order_id).maybeSingle();
+  const orderResult = await admin.from("orders").select("id,order_number,schedule_id,customer_id,vendor_id,customer_total,scheduled_date,scheduled_slot,fulfilment_mode,vendor_base_total,markup_total,tax_amount,delivery_fee,status,product_schedules(start_date,end_date,recurrence,weekdays),order_items(product_name,quantity,unit,vendor_base_price,markup_percent,customer_price)").eq("id", payment.order_id).maybeSingle();
   const order = orderResult.data as Record<string, unknown> | null;
   if (!order) return { ok: false, reason: "order_not_found" };
   if (order.status === "cancelled") return { ok: false, reason: "cancelled" };
@@ -48,7 +48,7 @@ export async function confirmPaidOrder(admin: SupabaseClient, input: { razorpayO
   if (!marked.data?.length) return { ok: true, alreadyPaid: true, orderId: payment.order_id };
 
   const orderId = String(order.id);
-  const secret = orderCodeSecret();
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "sheplates-order-verification-secret";
   const isThirdParty = String(order.fulfilment_mode || "").toLowerCase().includes("third_party");
   let orderUpdatePayload: Record<string, unknown> = { status: "confirmed", updated_at: new Date().toISOString() };
   if (!isThirdParty && secret) {
@@ -85,7 +85,7 @@ export async function confirmPaidOrder(admin: SupabaseClient, input: { razorpayO
       if (pricedLater && !day) continue; // the chef is not cooking that day
       const duplicate = await admin.from("orders").select("id").eq("schedule_id", String(order.schedule_id)).eq("scheduled_date", date).maybeSingle();
       if (duplicate.data?.id) continue;
-      const orderRow = { order_number: orderNumber(), schedule_id: order.schedule_id, customer_id: order.customer_id, vendor_id: order.vendor_id, fulfilment_mode: order.fulfilment_mode, scheduled_date: date, scheduled_slot: order.scheduled_slot, delivery_address: order.delivery_address ?? null, status: "confirmed" };
+      const orderRow = { order_number: orderNumber(), schedule_id: order.schedule_id, customer_id: order.customer_id, vendor_id: order.vendor_id, fulfilment_mode: order.fulfilment_mode, scheduled_date: date, scheduled_slot: order.scheduled_slot, status: "confirmed" };
       const created = day
         ? await insertOrderWithBilling(admin, orderRow, day)
         : await admin.from("orders").insert({ ...orderRow, vendor_base_total: Number(order.vendor_base_total || 0), markup_total: Number(order.markup_total || 0), tax_amount: Number(order.tax_amount || 0), delivery_fee: Number(order.delivery_fee || 0), customer_total: Number(order.customer_total || 0) }).select("id,order_number").single();

@@ -545,10 +545,74 @@ export async function extractPdfText(buffer: ArrayBuffer): Promise<string> {
   return pageTexts.join("\n");
 }
 
-/** Reads XLSX/XLS/CSV/TSV/TXT/PDF files into requirement items without assuming null/missing values. */
+/** True when the file is an image (camera capture or gallery/desktop photo). */
+export function isImageFile(file: { name: string; type?: string }): boolean {
+  return /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(file.name) || Boolean(file.type && file.type.startsWith("image/"));
+}
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function fileToResizedDataUrl(file: File): Promise<string> {
+  const dataUrl = await readAsDataUrl(file);
+  if (typeof window === "undefined" || file.size <= 1_200_000) return dataUrl;
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.onload = () => {
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return resolve(dataUrl);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+/** Scans a photographed or uploaded image of a grocery list into requirement items via /api/requirement-scan. */
+export async function readRequirementImage(file: File): Promise<ParsedRequirementItem[]> {
+  const imageBase64 = await fileToResizedDataUrl(file);
+  const response = await fetch("/api/requirement-scan", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ imageBase64, fileName: file.name }),
+  });
+  const payload = (await response.json().catch(() => ({}))) as {
+    items?: Array<{ name?: string; quantity?: number; unit?: string; brand?: string }>;
+    error?: string;
+  };
+  if (!response.ok) {
+    throw new Error(payload.error || `Could not scan "${file.name}".`);
+  }
+  return (payload.items || [])
+    .map((item) => ({
+      name: String(item.name || "").trim(),
+      quantity: Number(item.quantity) > 0 ? Number(item.quantity) : 1,
+      unit: normalizeRequirementUnit(item.unit) || "pack",
+      brand: normalizeRequirementBrand(item.brand) || "Any",
+    }))
+    .filter((item) => item.name.length > 0);
+}
+
+/** Reads XLSX/XLS/CSV/TSV/TXT/PDF files and images into requirement items without assuming null/missing values. */
 export async function readRequirementFile(file: File): Promise<ParsedRequirementItem[]> {
   if (file.size === 0) {
-    throw new Error(`"${file.name}" is empty (0 bytes). Please upload a valid XLSX, CSV, PDF, or TXT file.`);
+    throw new Error(`"${file.name}" is empty (0 bytes). Please upload a valid list file or photo.`);
+  }
+
+  if (isImageFile(file)) {
+    return readRequirementImage(file);
   }
 
   if (/\.(xlsx|xlsm|xls)$/i.test(file.name)) {

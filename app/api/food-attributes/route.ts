@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { TASTE_DIMENSIONS, inferAttributesLocally, type TasteWeights } from "@/lib/taste-match";
 import { uruvChat, uruvApiKey } from "@/lib/uruv-ai";
-import { checkVendorAiUse, recordVendorAiUse } from "@/lib/ai-fair-use";
+import { checkVendorAiCredits, deductVendorAiCredits } from "@/lib/ai-credits-server";
 
 function clients(request: Request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -25,7 +25,7 @@ async function classifyWithAI(products: ProductInput[]): Promise<Record<string, 
   const prompt = `Classify each food product into weighted taste dimensions (0 to 1, 0 = not applicable, 1 = strongly applicable). Use only the listed dimensions. Base the weights strictly on the product's name, category and description — do not invent facts about ingredients you cannot infer. Products: ${JSON.stringify(products)}`;
   try {
     const data = await uruvChat({
-      model: process.env.AI_MODEL || process.env.URUV_MODEL || "uruv-light",
+      model: process.env.AI_MODEL || process.env.URUV_MODEL || "uruv-chat",
       messages: [
         { role: "system", content: "Return valid JSON only." },
         { role: "user", content: prompt },
@@ -97,13 +97,21 @@ export async function POST(request: Request) {
   const uncached = products.filter((p) => !cached[p.id]);
   if (uncached.length) {
     if (profile?.role === "vendor" && profile.vendor_id) {
-      const useCheck = await checkVendorAiUse(c.admin, profile.vendor_id, "food_attributes");
-    if (!useCheck.allowed) return NextResponse.json({ error: useCheck.message, code: "fair_use_limit" }, { status: 429 });
+      const creditCheck = await checkVendorAiCredits(c.admin, profile.vendor_id, "food_attributes");
+      if (!creditCheck.allowed) {
+        return NextResponse.json({
+          error: creditCheck.message,
+          code: "insufficient_credits",
+          buyCreditsUrl: "/?view=Buy+credits",
+          balance: creditCheck.balance,
+          cost: creditCheck.cost,
+        }, { status: 402 });
+      }
     }
 
     const aiResult = await classifyWithAI(uncached);
     if (aiResult && Object.keys(aiResult).length > 0 && profile?.role === "vendor" && profile.vendor_id) {
-      await recordVendorAiUse(c.admin, profile.vendor_id, "food_attributes");
+      await deductVendorAiCredits(c.admin, profile.vendor_id, "food_attributes", `Classified ${uncached.length} products`);
     }
 
     const rowsToInsert = uncached.map((p) => {

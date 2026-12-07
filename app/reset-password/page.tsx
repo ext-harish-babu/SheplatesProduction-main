@@ -75,9 +75,6 @@ setResetAudience(
       return;
     }
 
-    // While this page is open, other Sheplates tabs must not treat the recovery session as a normal sign-in.
-    try { localStorage.setItem("sheplates_password_reset_open", String(Date.now())); } catch {}
-
     const supabase = getSupabaseBrowserClient();
     if (!supabase) {
       setErrorMessage(
@@ -168,12 +165,8 @@ setResetAudience(
       }
     });
 
-    const clearResetFlag = () => { try { localStorage.removeItem("sheplates_password_reset_open"); } catch {} };
-    window.addEventListener("pagehide", clearResetFlag);
     return () => {
       subscription.unsubscribe();
-      window.removeEventListener("pagehide", clearResetFlag);
-      clearResetFlag();
     };
   }, [supabaseAvailable]);
 
@@ -207,9 +200,6 @@ setResetAudience(
       // Live Supabase Auth password update
       // Live Supabase Auth password update
 await updatePassword(password);
-// The reset link signs the person in. End that session, so they sign in themselves with the new password.
-try { await getSupabaseBrowserClient()?.auth.signOut(); } catch {}
-try { localStorage.removeItem("sheplates_password_reset_open"); } catch {}
 
 // Notify the original Sheplates tab
 const audience =

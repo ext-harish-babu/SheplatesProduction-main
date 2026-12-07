@@ -12,7 +12,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Toaster } from "@/components/ui/sonner";
-import { clearLoginFailures, loginPausedForMinutes, noteLoginFailure } from "@/lib/login-throttle";
+import { TermsViewerDialog } from "@/components/vendor-compliance";
 import { categories, categoryVisual, plans, vendors } from "@/lib/sheplates-data";
 import { demoAccounts, type DemoSession } from "@/lib/sheplates-v2-data";
 import { passwordProblem } from "@/lib/password-rules";
@@ -22,7 +22,6 @@ import {
   isSupabaseConfigured,
   liveSignIn,
   liveSignInWithGoogle,
-  liveSignOut,
   liveSignUp,
   resendVerificationEmail,
   saveLiveCustomerPrivacy,
@@ -58,18 +57,6 @@ function GoogleIcon({ className = "size-5" }: { className?: string }) {
       />
     </svg>
   );
-}
-
-// While the sign-in form is checking an account, the auth listener below must not log that account in on its own:
-// the form decides first whether the account belongs to this audience (customer or vendor/team).
-let formSignInActive = false;
-
-const PASSWORD_RESET_FLAG = "sheplates_password_reset_open";
-function passwordResetOpen(): boolean {
-  try {
-    const at = Number(localStorage.getItem(PASSWORD_RESET_FLAG) || 0);
-    return Boolean(at) && Date.now() - at < 30 * 60 * 1000;
-  } catch { return false; }
 }
 
 type Audience = "customer" | "team";
@@ -254,7 +241,6 @@ export function SheplatesEntry({
     let cancelled = false;
 
     async function checkAuthSession() {
-      if (formSignInActive || passwordResetOpen()) return;
       try {
         const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : new URLSearchParams();
         const authRoleParam = urlParams.get("auth_role");
@@ -309,7 +295,7 @@ export function SheplatesEntry({
     const client = getSupabaseBrowserClient();
     if (client) {
       const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
-        if (event === "SIGNED_IN" && session?.user && !cancelled && !formSignInActive && !passwordResetOpen()) {
+        if (event === "SIGNED_IN" && session?.user && !cancelled) {
           void checkAuthSession();
         }
       });
@@ -394,7 +380,7 @@ export function SheplatesEntry({
 
       <footer className="sh k-foot">
         <div className="row g8"><div><Wordmark height={34} /><div className="s" style={{ color: "#B6C0C2", marginTop: 4 }}>Home meals, made simple</div></div></div>
-        <div className="fl"><a href="/terms">Terms and Conditions</a><a href="/privacy">Privacy Policy</a><a href="tel:+919600037836">Support: 9600037836</a><a href="mailto:support@sheplates.com">support@sheplates.com</a><span>Every day, 9:30 AM to 7 PM</span></div>
+        <div className="fl"><span>Terms and Conditions</span><span>Privacy Policy</span><a href="tel:+919600037836">Support: 9600037836</a><a href="mailto:support@sheplates.com">support@sheplates.com</a><span>Every day, 9:30 AM to 7 PM</span></div>
       </footer>
 
       <AuthDialog audience={authAudience} close={() => updateAudience(null)} onLogin={onLogin} setAudience={updateAudience} pendingVendorName={pendingVendorName} />
@@ -419,6 +405,8 @@ function AuthDialog({ audience, close, onLogin, setAudience, pendingVendorName }
   const [changingEmail, setChangingEmail] = useState(false);
   const [newEmailInput, setNewEmailInput] = useState("");
   const [emailVerifiedNotice, setEmailVerifiedNotice] = useState(false);
+  const [acceptedLegal, setAcceptedLegal] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
   const liveMode = process.env.NEXT_PUBLIC_DEMO_MODE === "false" && isSupabaseConfigured();
 
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -444,6 +432,7 @@ function AuthDialog({ audience, close, onLogin, setAudience, pendingVendorName }
       setPrivateAccount(false);
       setResetSent(false);
       setVerificationSent(false);
+      setAcceptedLegal(false);
       setEmailVerifiedNotice(Boolean(isVerified && audience === "team"));
     });
   }, [audience]);
@@ -597,6 +586,10 @@ useEffect(() => {
         passwordInputRef.current?.focus();
         return;
       }
+      if (audience === "customer" && !acceptedLegal) {
+        setError("Please agree to the Terms & Conditions to create an account.");
+        return;
+      }
     }
 
     setBusy(true);
@@ -705,26 +698,9 @@ useEffect(() => {
           ? "No local account found. Create a customer account here, or use a packaged demo account."
           : "Use one of the packaged demo credentials, or a team login created by Super Admin.");
       }
-      const pausedFor = loginPausedForMinutes(email);
-      if (pausedFor > 0) throw new Error(`Too many incorrect attempts for this email. Please wait ${pausedFor} minute${pausedFor === 1 ? "" : "s"} and try again, or use "Forgot password".`);
-      formSignInActive = true;
-      let live: Awaited<ReturnType<typeof liveSignIn>>;
-      try {
-        try { live = await liveSignIn(email, password); }
-        catch (error) {
-          if (/invalid|incorrect|credentials/i.test(error instanceof Error ? error.message : "")) noteLoginFailure(email);
-          throw error;
-        }
-        clearLoginFailures(email);
-        const permitted = audience === "customer" ? live.profile.role === "customer" : live.profile.role !== "customer";
-        if (!permitted) {
-          // Do not leave the wrong account signed in behind the error message: it would be picked up on the next page load.
-          await liveSignOut();
-          throw new Error(audience === "customer" ? "This account belongs in Vendor / Team login." : "This account belongs in Customer login.");
-        }
-      } finally {
-        formSignInActive = false;
-      }
+      const live = await liveSignIn(email, password);
+      const permitted = audience === "customer" ? live.profile.role === "customer" : live.profile.role !== "customer";
+      if (!permitted) throw new Error(audience === "customer" ? "This account belongs in Vendor / Team login." : "This account belongs in Customer login.");
       onLogin({
         email,
         name: live.profile.full_name,
@@ -981,6 +957,26 @@ mode === "login" ? (
           </InputField>
           {/* Supported verification flow: autoComplete="one-time-code" */}
           {mode === "create" && audience === "customer" && <fieldset className="rounded-2xl border border-stone-200 p-4"><legend className="px-1 text-xs font-black uppercase tracking-wider text-stone-500">Account privacy</legend><p className="mb-3 text-xs leading-5 text-stone-500">Choose who can follow you. You can change this later in your profile.</p><div className="grid grid-cols-2 gap-2"><button type="button" aria-pressed={!privateAccount} onClick={() => setPrivateAccount(false)} className={`rounded-xl border p-3 text-left transition ${!privateAccount ? "border-[#155F65] bg-[#EAF4F2]" : "border-stone-200"}`}><span className="block text-sm font-black">Public</span><span className="mt-1 block text-xs text-stone-500">Customers can follow you directly.</span></button><button type="button" aria-pressed={privateAccount} onClick={() => setPrivateAccount(true)} className={`rounded-xl border p-3 text-left transition ${privateAccount ? "border-[#155F65] bg-[#EAF4F2]" : "border-stone-200"}`}><span className="block text-sm font-black">Private</span><span className="mt-1 block text-xs text-stone-500">Approve customer follow requests.</span></button></div></fieldset>}
+          {mode === "create" && audience === "customer" && (
+            <label className="flex items-start gap-2.5 rounded-2xl border border-stone-200 bg-stone-50/70 p-3.5 text-xs leading-5 text-stone-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={acceptedLegal}
+                onChange={(event) => setAcceptedLegal(event.target.checked)}
+                className="mt-0.5 size-4 shrink-0 rounded border-stone-300 accent-[#155F65]"
+              />
+              <span>
+                I agree to the{" "}
+                <button
+                  type="button"
+                  onClick={(event) => { event.preventDefault(); event.stopPropagation(); setTermsOpen(true); }}
+                  className="font-bold text-[#155F65] underline hover:text-[#0F4A4F]"
+                >
+                  Terms &amp; Conditions
+                </button>.
+              </span>
+            </label>
+          )}
           {mode === "create" && audience === "team" && <div className="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900"><b>Vendor registration only.</b> Operations and super-admin access is created by an existing super admin.</div>}
           {error && (
             <div className="rounded-xl bg-red-50 p-3 text-sm font-bold text-red-700">
@@ -1002,6 +998,7 @@ mode === "login" ? (
       </>
     )}
     {audience === "team" && !verificationSent && <button onClick={() => { setMode(mode === "login" ? "create" : "login"); setError(""); setVerificationSent(false); }} className="mt-4 w-full text-center text-sm text-stone-500">{mode === "login" ? <>Not a vendor? <span className="font-black text-[#155F65]">Be part of our vendor team</span></> : <>Already registered? <span className="font-black text-[#155F65]">Sign in</span></>}</button>}
+    <TermsViewerDialog open={termsOpen} onClose={() => setTermsOpen(false)} title="Sheplates Terms & Conditions" onAccept={() => { setAcceptedLegal(true); setTermsOpen(false); }} />
   </div></DialogContent></Dialog>;
 }
 

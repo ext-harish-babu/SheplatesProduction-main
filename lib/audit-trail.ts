@@ -387,16 +387,6 @@ export async function logCustomerView(email: string, context: string): Promise<v
   if (res.error) console.warn("Could not record the customer view", friendly(res.error.message));
 }
 
-/** Records a sensitive staff action (an export, a payout, a permission change) with the person, time and values. Best effort. */
-export async function logStaffAction(action: string, entityType: string, entityId: string, after?: Record<string, unknown>, before?: Record<string, unknown>, approvalStatus?: string): Promise<void> {
-  const { sb, isLive } = await getSupabaseContext();
-  if (!sb || !isLive) return;
-  const { data } = await sb.auth.getUser();
-  if (!data.user) return;
-  const res = await sb.from("audit_logs").insert({ actor_id: data.user.id, action, entity_type: entityType, entity_id: entityId, before_data: before || null, after_data: after || null, ...(approvalStatus ? { approval_status: approvalStatus } : {}) });
-  if (res.error) console.warn("Could not record the action", friendly(res.error.message));
-}
-
 export async function sendVendorNote(vendorId: string, note: string): Promise<void> {
   const { sb } = await getSupabaseContext();
   if (!sb) throw new Error("The live database is not connected");

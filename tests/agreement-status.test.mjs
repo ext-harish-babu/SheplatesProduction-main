@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { documentStatuses, agreementComplete, awaitingReview, validateUpload, sniffType, UPLOAD_MAX_BYTES, safeFileName } from "../lib/agreement-status.ts";
 
-const sig = (id) => ({ document_id: id, document_version: "1.1" });
-const up = (id, status, at, extra = {}) => ({ id: `${id}-${at}`, document_id: id, document_version: "1.1", status, uploaded_at: at, ...extra });
+const sig = (id) => ({ document_id: id, document_version: "1.0" });
+const up = (id, status, at, extra = {}) => ({ id: `${id}-${at}`, document_id: id, document_version: "1.0", status, uploaded_at: at, ...extra });
 
-test("a vendor starts with nothing signed, and the Partnership Agreement must be done", () => {
+test("a vendor starts with nothing signed, and both documents must be done", () => {
   const none = documentStatuses([], []);
-  assert.deepEqual(none.map((d) => d.state), ["not_signed"]);
+  assert.deepEqual(none.map((d) => d.state), ["not_signed", "not_signed"]);
   assert.equal(agreementComplete(none), false);
-  assert.equal(agreementComplete(documentStatuses([sig("partnership_agreement")], [])), true, "the Terms & Conditions are for customers, so one document is all a vendor signs");
+  assert.equal(agreementComplete(documentStatuses([sig("partnership_agreement"), sig("terms_conditions")], [])), true);
+  assert.equal(agreementComplete(documentStatuses([sig("partnership_agreement")], [])), false, "one of two is not enough");
 });
 
 test("a hand-signed upload counts only after Operations accepts it; a rejected one can be replaced", () => {

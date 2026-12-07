@@ -47,6 +47,16 @@ export interface NavigationSession {
  * Extracts normalized notification type from type, kind, entityType, or title/body.
  */
 export function extractNotificationType(item: NotificationItem): string {
+  const text = `${item.title} ${item.body}`.toLowerCase();
+  if (item.type && ["campaign_request", "campaign_decision"].includes(item.type.toLowerCase())) {
+    return item.type.toLowerCase();
+  }
+  if (item.kind && ["campaign_request", "campaign_decision"].includes(item.kind.toLowerCase())) {
+    return item.kind.toLowerCase();
+  }
+  if (text.includes("campaign request")) {
+    return "campaign_request";
+  }
   if (item.type) return item.type.toLowerCase();
   if (item.kind && item.kind !== "general") {
     const k = item.kind.toLowerCase();
@@ -55,6 +65,7 @@ export function extractNotificationType(item: NotificationItem): string {
   }
   if (item.entityType) {
     const et = item.entityType.toLowerCase();
+    if (et === "campaign_request" || et === "campaign_decision") return et;
     if (et === "vendor") return "vendor_verification_update";
     if (et === "customer_follow_request") return "customer_follow_request";
     if (et === "order") return "order_status_changed";
@@ -62,8 +73,6 @@ export function extractNotificationType(item: NotificationItem): string {
     if (et === "ticket") return "ticket_updated";
     if (et === "food_drop") return "food_drop_available";
   }
-
-  const text = `${item.title} ${item.body}`.toLowerCase();
 
   if (text.includes("delivery person assigned") || text.includes("delivery partner assigned")) {
     return "order_assigned";
@@ -457,6 +466,17 @@ export function resolveNotificationTarget(
       view: "Stories",
       targetType: "follow_request",
       url: buildNotificationUrl("Stories"),
+    };
+  }
+
+  // 10. CAMPAIGN REQUESTS
+  if (type === "campaign_request" || type === "campaign_decision") {
+    const view = module === "admin" ? "Homepage & campaigns" : module === "vendor" ? "Campaign request" : "Command centre";
+    return {
+      module,
+      view,
+      targetType: "campaign_request",
+      url: buildNotificationUrl(view),
     };
   }
 

@@ -186,18 +186,7 @@ export async function loadConversationHistory(
   preferredConversationId?: string | null
 ): Promise<{ conversationId: string | null; messages: UiChatMessage[] }> {
   try {
-    // A conversation id sent by the browser is never trusted: it is used only when it belongs to this signed-in person.
-    // (This function runs with the server's own database key, so the database's row rules do not protect it.)
-    let convId: string | null = null;
-    if (preferredConversationId) {
-      const { data: owned } = await client
-        .from("agent_conversations")
-        .select("id")
-        .eq("id", preferredConversationId)
-        .eq("actor_id", actorId)
-        .maybeSingle();
-      convId = owned?.id || null;
-    }
+    let convId = preferredConversationId || null;
 
     if (!convId) {
       const { data: recent } = await client
@@ -217,7 +206,6 @@ export async function loadConversationHistory(
       .from("agent_messages")
       .select("id, message_role, content, safe_context, created_at")
       .eq("conversation_id", convId)
-      .eq("actor_id", actorId)
       .order("created_at", { ascending: true })
       .limit(50);
 

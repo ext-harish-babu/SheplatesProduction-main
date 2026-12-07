@@ -103,7 +103,7 @@ test.describe("Demo Mode Payment Dialog Flow", () => {
     await expect(dialog.getByRole("button", { name: "Card" })).toBeVisible();
 
     // Click confirm pay
-    const paySubmitBtn = dialog.getByRole("button", { name: /^Pay ₹120(\.00)?$/i });
+    const paySubmitBtn = dialog.getByRole("button", { name: /^Pay ₹120$/i });
     await expect(paySubmitBtn).toBeVisible();
     await paySubmitBtn.click();
 

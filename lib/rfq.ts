@@ -1,7 +1,7 @@
 // Live RFQ (monthly requirement) data layer. Every rule lives in the database
 // (supabase/V9_1_RFQ_LIVE.sql): Package 3 only, matching inside each vendor's own radius,
 // sealed vendor prices, and the customer choosing the winner. These functions only call it.
-import { getSupabaseBrowserClient } from "@/lib/supabase";
+import { getAccessToken, getSupabaseBrowserClient } from "@/lib/supabase";
 import { canAccessRfq } from "@/lib/plans";
 
 export type RfqItem = { id: string; name: string; quantity: number; unit: string; brand?: string };
@@ -143,13 +143,51 @@ export async function submitQuote(requirementId: string, lines: QuoteLine[], del
   return String(res.data);
 }
 
-/** Operations and admin: every RFQ with its quote count. */
-export async function loadOpsRfqs(): Promise<{ id: string; title: string; locality: string; status: string; invited: number; quotes: number; deliveryDate: string; items: number }[]> {
+export type OpsRfqVendorDetail = {
+  vendorId: string;
+  vendorName: string;
+  invitationStatus: string;
+  quoteStatus: string | null;
+  participationStatus: string;
+  invitedAt: string | null;
+  respondedAt: string | null;
+  responseMinutes: number | null;
+  quotedAmount: number | null;
+  deliveryFee: number | null;
+  totalQuotedAmount: number | null;
+};
+
+export type OpsRfqSummary = {
+  id: string;
+  title: string;
+  locality: string;
+  status: string;
+  invited: number;
+  quotes: number;
+  deliveryDate: string;
+  quoteDeadline?: string;
+  items: number;
+  vendors: OpsRfqVendorDetail[];
+};
+
+/** Operations and admin: every RFQ with vendor-wise participation, response time, and quoted amount details. */
+export async function loadOpsRfqs(): Promise<OpsRfqSummary[]> {
+  const token = await getAccessToken();
+  if (token) {
+    const response = await fetch("/api/rfq/desk", {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (response.ok) {
+      const payload = (await response.json()) as { rfqs?: OpsRfqSummary[] };
+      if (Array.isArray(payload.rfqs)) return payload.rfqs;
+    }
+  }
   const sb = client();
-  const res = await sb.from("customer_requirements").select("id,title,locality,status,invited_count,delivery_date,requirement_items(id)").order("created_at", { ascending: false }).limit(60);
+  const res = await sb.from("customer_requirements").select("id,title,locality,status,invited_count,delivery_date,quote_deadline,requirement_items(id)").order("created_at", { ascending: false }).limit(60);
   if (res.error) throw new Error(res.error.message);
   const rows = (res.data || []) as unknown as Record<string, unknown>[];
   const q = await sb.from("vendor_quotes").select("requirement_id,status").neq("status", "draft");
   const counts = new Map<string, number>(); for (const x of ((q.data || []) as Record<string, unknown>[])) counts.set(String(x.requirement_id), (counts.get(String(x.requirement_id)) || 0) + 1);
-  return rows.map((r) => ({ id: String(r.id), title: String(r.title), locality: String(r.locality), status: String(r.status), invited: num(r.invited_count), quotes: counts.get(String(r.id)) || 0, deliveryDate: String(r.delivery_date), items: ((r.requirement_items || []) as unknown[]).length }));
+  return rows.map((r) => ({ id: String(r.id), title: String(r.title), locality: String(r.locality), status: String(r.status), invited: num(r.invited_count), quotes: counts.get(String(r.id)) || 0, deliveryDate: String(r.delivery_date), quoteDeadline: String(r.quote_deadline || ""), items: ((r.requirement_items || []) as unknown[]).length, vendors: [] }));
 }

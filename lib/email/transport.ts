@@ -63,10 +63,7 @@ class SesTransport implements EmailTransport {
   private client: unknown;
   private settings = emailSettings();
   async send(message: OutgoingEmail): Promise<SendResult> {
-    // Loaded from node_modules at run time on purpose: the site bundler would otherwise inline a browser build of the
-    // AWS libraries, which fails in Node ("emitWarningIfUnsupportedVersion is not a function").
-    const sdkName = "@aws-sdk/client-sesv2";
-    const sdk = (await import(/* @vite-ignore */ sdkName)) as typeof import("@aws-sdk/client-sesv2");
+    const sdk = await import("@aws-sdk/client-sesv2");
     this.client ||= new sdk.SESv2Client({ region: this.settings.region });
     const client = this.client as InstanceType<typeof sdk.SESv2Client>;
     const configurationSetName = this.settings.configurationSet || undefined;

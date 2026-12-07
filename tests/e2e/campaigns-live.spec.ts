@@ -38,14 +38,14 @@ test("1. the Super Admin creates a campaign and sets it live", async ({ browser 
   await dialog.getByLabel("Line under the headline", { exact: true }).fill("Set live from the browser");
   await dialog.getByLabel("Offer tag", { exact: true }).fill("Test offer");
   await dialog.getByLabel("Button goes to", { exact: true }).selectOption("category");
-  await dialog.getByLabel("Target", { exact: true }).selectOption({ label: "Home Bakery" });
+  await dialog.getByLabel("Target", { exact: true }).selectOption({ label: "Bakery & Desserts" });
   await dialog.getByRole("button", { name: "Save and go live" }).click();
   await expect(page.getByText("Campaign is live for matching customers")).toBeVisible({ timeout: 15_000 });
   const row = page.getByTestId("campaign-row").filter({ hasText: NAME });
   await expect(row.getByTestId("campaign-phase")).toHaveText("Live now");
 
   const saved = (await admin().from("marketing_campaigns").select("status,headline,target_type,target_value,segment").eq("name", NAME).single()).data!;
-  expect(saved).toMatchObject({ status: "active", headline: HEADLINE, target_type: "category", target_value: "Home Bakery", segment: "everyone" });
+  expect(saved).toMatchObject({ status: "active", headline: HEADLINE, target_type: "category", target_value: "Bakery & Desserts", segment: "everyone" });
   await page.context().close();
 });
 
@@ -62,7 +62,7 @@ test("2. the customer sees the live campaign, it counts the view, and the button
   await expect.poll(async () => (await admin().from("marketing_campaigns").select("view_count").eq("name", NAME).single()).data?.view_count, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
   await banner.getByTestId("campaign-cta").click();
   await expect.poll(async () => (await admin().from("marketing_campaigns").select("click_count").eq("name", NAME).single()).data?.click_count, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
-  await expect(page.getByRole("button", { name: "Home Bakery", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Bakery & Desserts", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.context().close();
 });
 

@@ -49,8 +49,6 @@ export async function requestAiImage(input: { apiKey: string; model: string; pro
   let response = await call({ output_format: "webp", output_compression: 82 });
   if (response.status === 400) response = await call({});
   const json = await response.json() as { data?: Array<{ b64_json?: string; url?: string }>; error?: { message?: string } };
-  // Still refused after the retry without options: the image service will not draw this name (its own safety rules).
-  if (response.status === 400) throw new ImageError(422, "That name cannot be illustrated.");
   if (!response.ok) throw new ImageError(response.status === 429 ? 429 : 502, json.error?.message || "The image service could not draw this item.");
   const item = json.data?.[0];
   if (item?.b64_json) return new Uint8Array(Buffer.from(item.b64_json, "base64"));
@@ -60,10 +58,6 @@ export async function requestAiImage(input: { apiKey: string; model: string; pro
   }
   throw new ImageError(502, "The image service returned no picture.");
 }
-
-// The moderation service flags threats and abuse but lets plain profanity through, so the clearest words are refused here
-// (whole words only, so a food name that merely contains letters of a word is never refused).
-const BLOCKED_WORDS = /\b(fuck(?:ing|er|ed)?|shit(?:ty)?|bitch(?:es)?|asshole|bastard|cunt|dickhead|motherfucker|nigg(?:er|a)|porn(?:o|ography)?|whore|slut)\b/i;
 
 async function nameIsAllowed(apiKey: string, name: string, fetchImpl?: Fetch): Promise<boolean> {
   try {
@@ -112,7 +106,6 @@ export async function ensureConceptImage(admin: SupabaseClient, input: { name: s
   const clean = sanitizeProductName(boundedName);
   const key = conceptKey(boundedName, input.category);
   if (!clean || !key) throw new ImageError(422, "Give the product a clear name first.");
-  if (BLOCKED_WORDS.test(clean)) throw new ImageError(422, "That name cannot be illustrated.");
 
   if (!input.force) {
     const cached = await admin.from("ai_product_images").select("url").eq("concept_key", key).maybeSingle();
@@ -123,9 +116,7 @@ export async function ensureConceptImage(admin: SupabaseClient, input: { name: s
     if (cached.data?.url) return { imageUrl: cached.data.url as string, source: "cache" };
   }
 
-  // Each store is charged AI credits (checkVendorAiCredits / deductVendorAiCredits). The platform-wide daily cap stays as a spending guard.
-  const usage = await usageToday(admin, input.vendorId);
-  if (usage.total >= DAILY_LIMIT()) throw new ImageError(429, "The daily limit for AI product images has been reached. It resets tomorrow.");
+  // Daily limit is replaced by the AI credits system (checkVendorAiCredits / deductVendorAiCredits)
 
 
   const apiKeyValue = apiKey();

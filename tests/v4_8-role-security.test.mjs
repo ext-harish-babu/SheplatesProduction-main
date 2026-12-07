@@ -36,7 +36,7 @@ test("operations and super admin receive distinct assistant scopes", () => {
 });
 
 test("role permissions block privileged assistant tasks and customer actions outside customer role", () => {
-  assert.match(route, /campaign_strategy", "quotation_assistant"\]\)/);
+  assert.match(route, /campaign_strategy"\]\)/);
   assert.match(route, /if \(!ROLE_TASKS\[auth\.role\]\.has\(requestedTask\)\)/);
   assert.match(route, /That action is not available for your account role/);
   assert.match(route, /if \(role !== "customer"\)/);

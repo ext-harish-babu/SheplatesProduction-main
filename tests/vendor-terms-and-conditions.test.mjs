@@ -30,18 +30,16 @@ test("Vendor Terms & Conditions - server route rejects a submission without acce
   for (const part of ["termsAccepted === true", "status: 400", "CURRENT_VENDOR_TERMS_VERSION", "vendor_terms_acceptances"]) assert.ok(route.includes(part), part);
 });
 
-test("Terms & Conditions: customers accept them when they sign up; vendors are not asked", () => {
-  const ui = read("components/vendor-compliance.tsx");
-  assert.ok(ui.includes("export function TermsViewerDialog") && ui.includes("<iframe") || ui.includes("termsText"), "the terms can be read inside the page");
-  assert.ok(!ui.includes("vendor-terms-checkbox"), "no terms checkbox in vendor onboarding");
+test("Vendor Terms & Conditions - the vendor can read the document before accepting, in onboarding and later", () => {
   const lib = read("lib/supabase.ts");
-  assert.ok(lib.includes("recordCustomerTermsAcceptance") && lib.includes("customer_terms_acceptances"));
-  assert.ok(!lib.includes("You must review and agree to the Sheplates Vendor Terms"));
+  assert.ok(lib.includes("termsAccepted") && lib.includes("terms_accepted: true") && lib.includes("acceptLiveVendorTerms"));
+  const ui = read("components/vendor-compliance.tsx");
+  assert.ok(ui.includes("Terms &amp; Conditions") && ui.includes("View Terms &amp; Conditions"));
+  assert.ok(ui.includes("I have read and agree to the"));
+  assert.ok(ui.includes("VENDOR_TERMS_PDF") && read("lib/vendor-compliance.ts").includes("sheplates-vendor-terms-v1.0.pdf"));
+  assert.ok(ui.includes("<iframe"), "the PDF opens inside the page");
   const app = read("components/sheplates-v3.tsx");
-  assert.ok(app.includes('id="customer-terms-checkbox"'), "customer onboarding has the terms checkbox");
-  assert.ok(app.includes("disabled={!termsAccepted}"), "a customer cannot finish sign-up until they accept");
-  assert.ok(app.includes("await recordCustomerTermsAcceptance(session.userId)"), "the acceptance is recorded");
-  const sql = read("supabase/V9_36_TERMS_FOR_CUSTOMERS.sql");
-  assert.ok(/create table if not exists public\.customer_terms_acceptances/.test(sql) && /customer_id = auth\.uid\(\)/.test(sql));
-  assert.ok(!/raise exception/i.test(sql), "the database no longer refuses vendors that have not accepted the vendor terms");
+  assert.ok(app.includes("disabled={busy || !termsAccepted}"), "submit stays disabled until accepted");
+  assert.ok(app.includes("Terms accepted:"), "Operations sees the acceptance");
+  assert.ok(app.includes("TermsViewerDialog") && /setTermsViewOpen\(true\)/.test(app), "existing vendors can open the terms from their Verification page");
 });

@@ -2,13 +2,12 @@ import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { nutritionLooksConsistent, type Nutrition } from "@/lib/nutrition";
 import { runToolDrivenCommerceAgent } from "@/lib/she-agent-commerce-runtime";
-import { describeBooking, isAgreement, parseRepeatPhrase, quantityFromMessage, validateBooking, wantsToCheckOut, type AgentBooking } from "@/lib/agent-booking";
 import { alertAdminBudgetCredit } from "@/lib/uruv-ai";
 import { adminClient } from "@/lib/product-image-server";
-import { checkVendorAiUse, recordVendorAiUse } from "@/lib/ai-fair-use";
-import type { AiAction } from "@/lib/ai-fair-use";
+import { checkVendorAiCredits, deductVendorAiCredits } from "@/lib/ai-credits-server";
+import type { AiAction } from "@/lib/ai-credits-config";
 import { getOrCreateConversation, saveAgentMessage, recordAiAction, loadConversationHistory, type SelectableOrder } from "@/lib/ai-conversation-server";
-import { decryptOrderVerificationCode, getCustomerCodeLabel, isCodeVisibleToCustomer, orderCodeSecret } from "@/lib/order-verification";
+import { decryptOrderVerificationCode, getCustomerCodeLabel, isCodeVisibleToCustomer } from "@/lib/order-verification";
 
 type Role = "customer" | "vendor" | "operations" | "admin";
 type AgentTask = "commerce" | "order_tracking" | "cancellation_review" | "nutrition" | "business_insights" | "quality_complaint" | "campaign_strategy" | "quotation_assistant";
@@ -47,7 +46,6 @@ type CommerceResult = {
   selectedProductIds: string[];
   basketProductIds: string[];
   basketItems?: BasketItem[];
-  booking?: AgentBooking | null;
   removeProductIds: string[];
   navigateTo: "" | "Marketplace" | "Cart" | "My schedule" | "Monthly requirement" | "My quotations" | "Orders" | "Profile & food" | "Ticket centre";
   clarifyingQuestion: string;
@@ -140,7 +138,7 @@ const ROLE_TASKS: Record<Role, ReadonlySet<AgentTask>> = {
   customer: new Set(["commerce", "order_tracking", "quality_complaint"]),
   vendor: new Set(["commerce", "order_tracking", "nutrition", "business_insights", "quotation_assistant"]),
   operations: new Set(["commerce", "order_tracking", "cancellation_review", "business_insights", "quality_complaint", "quotation_assistant"]),
-  admin: new Set(["commerce", "order_tracking", "cancellation_review", "nutrition", "business_insights", "quality_complaint", "campaign_strategy", "quotation_assistant"]),
+  admin: new Set(["commerce", "order_tracking", "cancellation_review", "nutrition", "business_insights", "quality_complaint", "quotation_assistant", "campaign_strategy"]),
 };
 
 function demoModeEnabled() {
@@ -258,9 +256,8 @@ async function loadAuthorisedContext(auth: Authorised): Promise<{ role: Role; li
     // preferences, the cart fetch only needs the draft cart id, quotations only need
     // requirements) — they used to run one after another; running them concurrently
     // removes two full network round trips from every single chat message's latency.
-    // A missing pin is null in the database, and Number(null) is 0, which would look like a real place (0, 0). Treat null as "not set".
-    const latitude = preferences.data?.latitude == null ? Number.NaN : Number(preferences.data.latitude);
-    const longitude = preferences.data?.longitude == null ? Number.NaN : Number(preferences.data.longitude);
+    const latitude = Number(preferences.data?.latitude);
+    const longitude = Number(preferences.data?.longitude);
     const cartId = carts.data?.[0]?.id;
     const [marketplaceResult, cartResult, quotationResults] = await Promise.all([
       Number.isFinite(latitude) && Number.isFinite(longitude)
@@ -289,7 +286,7 @@ async function loadAuthorisedContext(auth: Authorised): Promise<{ role: Role; li
     const vendorMap = new Map(((vendorsRes.data || []) as Array<{ id: string; name: string }>).map((v) => [v.id, v.name]));
     const assignmentMap = new Map(((assignmentsRes.data || []) as Array<{ order_id: string; vendor_delivery_staff?: { full_name?: string; phone?: string } }>).map((a) => [a.order_id, a]));
 
-    const secret = orderCodeSecret();
+    const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "sheplates-order-verification-secret";
     const enrichedOrders = rawOrders.map((ord) => {
       const assignment = assignmentMap.get(String(ord.id || ""));
       const staff = assignment?.vendor_delivery_staff;
@@ -332,9 +329,6 @@ async function loadAuthorisedContext(auth: Authorised): Promise<{ role: Role; li
       live: true,
       context: {
         scope: "customer_self",
-        // Whether this customer has a delivery pin saved. Without one no nearby items can be found, and the agent should say so
-        // instead of telling the customer that nothing is available in their area.
-        locationSet: Number.isFinite(latitude) && Number.isFinite(longitude),
         preferences: safePreferences,
         memory: memoryResult.error ? [] : (memoryResult.data || []),
         schedules: schedules.error ? [] : (schedules.data || []),
@@ -504,7 +498,6 @@ function validateCommerceResult(raw: CommerceResult, context: Record<string, unk
       selectedProductIds: [],
       basketProductIds: [],
       basketItems: [],
-      booking: null,
       removeProductIds: [],
       navigateTo: "",
       requiresPhoto: false,
@@ -575,16 +568,7 @@ function validateCommerceResult(raw: CommerceResult, context: Record<string, unk
     return { productId: id, quantity: Math.max(1, Math.round(existing?.quantity || 1)) };
   });
 
-  // A repeating delivery proposed by the model is checked against what this customer can really book: the product must be one
-  // available near them, the first delivery tomorrow or later (within the booking window). The app only opens the schedule form with
-  // these values; it never creates the schedule or takes payment.
-  const rawBooking = raw.booking as (Partial<AgentBooking> & { kind?: string }) | null | undefined;
-  const booking = rawBooking && rawBooking.kind !== "none" ? validateBooking(rawBooking, new Set(allowed.keys()), new Date().toISOString().slice(0, 10)) : null;
-  // A reply that lists vendors (not dishes) should not carry product cards. A normal product answer also says the kitchen's name ("ZZUI Idli plate
-  // from ZZUI Verified Kitchen"), so the reply only counts as a vendor listing when it names none of the products it selected.
-  const mentionsVendors = /\b(vendors?|kitchens?|restaurants?|cooks?|sellers?|stores?|home\s*chefs?|விற்பனையாளர்(கள்)?|சமையலறை(கள்)?)\b/i.test(raw.reply);
-  const namesAProduct = (raw.selectedProductIds || []).some((id) => { const row = allowed.get(id); const name = String(row?.name || row?.item_name || row?.product_name || "").toLowerCase(); return Boolean(name) && raw.reply.toLowerCase().includes(name); });
-  const isVendorListing = mentionsVendors && !namesAProduct;
+  const isVendorListing = /\b(vendors?|kitchens?|restaurants?|cooks?|sellers?|stores?|home\s*chefs?|விற்பனையாளர்(கள்)?|சமையலறை(கள்)?)\b/i.test(raw.reply);
   const selectedProductIds = (raw.intent === "track" || isVendorListing)
     ? []
     : enforceBudget(raw.selectedProductIds || []);
@@ -595,7 +579,6 @@ function validateCommerceResult(raw: CommerceResult, context: Record<string, unk
     selectedProductIds,
     basketProductIds: finalBasketProductIds,
     basketItems,
-    booking,
     kitchenConflict,
     removeProductIds: uniqueAllowed(raw.removeProductIds || []),
     targetOrderId: raw.targetOrderId && ownOrders.has(raw.targetOrderId) ? raw.targetOrderId : "",
@@ -612,7 +595,6 @@ function groundedCommerceFallback(body: AgentRequest, role: Role, context: Recor
     selectedProductIds: [],
     basketProductIds: [],
     basketItems: [],
-    booking: null,
     removeProductIds: [],
     navigateTo: "",
     clarifyingQuestion: "",
@@ -701,14 +683,6 @@ function groundedCommerceFallback(body: AgentRequest, role: Role, context: Recor
   }
 
   if (role === "customer") {
-    if (context.locationSet === false) {
-      const askedForFood = !/^(hi|hello|hey|thanks|thank you)\b/i.test(msg.trim());
-      if (askedForFood && !/\b(order|track|status|cart|basket|ticket|complain|refund|cancel)\b/i.test(msg)) {
-        base.reply = "I can't find items near you yet because you haven't confirmed a delivery location. Tap the location button at the top of the page to set it, and then ask me again.";
-        base.intent = "answer";
-        return base;
-      }
-    }
     const products = Array.isArray(context.availableProducts) ? (context.availableProducts as Array<Record<string, unknown>>) : [];
     const orders = Array.isArray(context.orders) ? (context.orders as Array<Record<string, unknown>>) : [];
     const cartList = Array.isArray(context.cartItems) && context.cartItems.length
@@ -1185,107 +1159,8 @@ function groundedCommerceFallback(body: AgentRequest, role: Role, context: Recor
     const hasSelectionWord = /\b(prefer|choice|choose|select|pick|take|this\s+one|that\s+one|first\s+option|second\s+option)\b/i.test(msg);
     const isSelectionAnswer = recentProductIds.length > 0 && (targetOrdinal !== -1 || hasSelectionWord);
 
-    // 4.9 Booking help. The customer can say "every morning for the next 5 days" (a repeating delivery) or just "yes" / "book it"
-    // to what was shown. The agent adds to the basket and sends the customer to the Cart, or opens the schedule form filled in.
-    // It never places the order or takes payment: the customer reviews the delivery details and pays on the payment page.
-    const todayIso = new Date().toISOString().slice(0, 10);
-    const productIdSet = new Set(products.map(pId));
-    const wantsCheckout = wantsToCheckOut(rawMsg);
-    const repeat = parseRepeatPhrase(rawMsg, todayIso);
-    const agrees = isAgreement(rawMsg);
-    const messageWords = msg.replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !/^(help|book|booking|order|buy|get|want|for|the|and|with|please|every|morning|evening|day|days|daily|next|week|weeks|tomorrow|start|starting|from|deliver|delivered|delivery|me|my|can|you|plan|set|schedule|one|two|three|four|five|them|those|these|that|this|yes|ok|okay|sure)$/.test(w));
-    const namedProduct = messageWords.length
-      ? products.map((p) => ({ p, hits: messageWords.filter((w) => `${pName(p)} ${pVendor(p)}`.toLowerCase().includes(w)).length })).filter((x) => x.hits > 0 && pStock(x.p) > 0).sort((a, b) => b.hits - a.hits)
-      : [];
-    const bestNamed = namedProduct.length && (namedProduct.length === 1 || namedProduct[0].hits > namedProduct[1].hits) ? namedProduct[0].p : null;
-    let cartVendorId: string | null = null;
-    let cartVendorName = "your current kitchen";
-    for (const it of cartList) {
-      const inCart = products.find((p) => pId(p) === String(it.menu_item_id || it.productId || it.item_id || ""));
-      if (inCart) { cartVendorId = pVendorId(inCart); cartVendorName = pVendor(inCart); break; }
-    }
-    const proposed = recentProductIds.length === 1 ? products.find((p) => pId(p) === recentProductIds[0]) : undefined;
-    const bookTarget = bestNamed || (agrees || repeat || /repeating delivery/i.test(String((Array.isArray(body.history) ? [...body.history].reverse().find((h) => h && h.role === "agent") : undefined)?.text || "")) ? proposed : undefined);
-
-    // "book tiffin daily for a week" -> "which one?" -> "the mini one, 2 packs": the repeat pattern belongs to the earlier message.
-    const turns = Array.isArray(body.history) ? body.history : [];
-    const lastAgentTurn = [...turns].reverse().find((h) => h && h.role === "agent");
-    const earlierRepeat = !repeat && lastAgentTurn && /repeating delivery/i.test(String(lastAgentTurn.text || ""))
-      ? [...turns].reverse().filter((h) => h && h.role === "user").map((h) => parseRepeatPhrase(String(h.text || ""), todayIso)).find(Boolean) || null
-      : null;
-    const wantedRepeat = repeat || (earlierRepeat && (bestNamed || quantityFromMessage(rawMsg) || targetOrdinal !== -1 || agrees) ? earlierRepeat : null);
-
-    // Paying is always done by the customer on the payment page; the agent only points the way.
-    if (!wantedRepeat && !bestNamed && /\b(pay|payment|checkout|check\s*out|place\s+(my|the)\s+order|confirm\s+(my|the)\s+order)\b/i.test(rawMsg)) {
-      if (cartList.length) {
-        base.reply = "I can't pay or place the order for you. I've taken you to your Cart: check the delivery address and time there, then tap pay. You complete the payment yourself.";
-        base.navigateTo = "Cart";
-      } else {
-        base.reply = "I can't pay or place an order for you, and your basket is empty right now. Tell me what you'd like to book (for example \"a mini tiffin\") and I'll add it and take you to the payment page. You complete the payment yourself.";
-      }
-      base.intent = "navigate";
-      return base;
-    }
-
-    if (wantedRepeat) {
-      if (!bookTarget) {
-        // Something was named but nothing matches: say so instead of guessing.
-        if (messageWords.length && !namedProduct.length) {
-          base.reply = `I couldn't find '${messageWords.join(" ")}' from any verified kitchen near you. Here are some items I can set up instead:`;
-          base.selectedProductIds = products.filter((p) => pStock(p) > 0).slice(0, 4).map(pId);
-          base.intent = "answer";
-          return base;
-        }
-        const choicesFromName = namedProduct.slice(0, 4).map((x) => x.p);
-        const choices = (choicesFromName.length ? choicesFromName : recentProductIds.length ? recentProductIds.map((id) => products.find((p) => pId(p) === id)).filter((p): p is Record<string, unknown> => Boolean(p)) : products.filter((p) => pStock(p) > 0)).slice(0, 4);
-        base.reply = "Which item should I set up for that repeating delivery? Pick one below and tell me how many you need.";
-        base.selectedProductIds = choices.map(pId);
-        base.intent = "clarify";
-        base.clarifyingQuestion = "Which item would you like delivered, and how many?";
-        return base;
-      }
-      const planned = validateBooking({ productId: pId(bookTarget), quantity: quantityFromMessage(rawMsg) || 1, ...wantedRepeat }, productIdSet, todayIso);
-      if (planned) {
-        base.booking = planned;
-        base.selectedProductIds = [planned.productId];
-        base.intent = "navigate";
-        base.reply = `I've opened the schedule form for ${planned.quantity > 1 ? `${planned.quantity} x ` : ""}${pName(bookTarget)} (${describeBooking(planned)}). Check the delivery address and time, then continue to the payment page. I never pay for you.`;
-        return base;
-      }
-    }
-
-    if (agrees && !wantedRepeat && recentProductIds.length > 0 && targetOrdinal === -1) {
-      const chosen = bookTarget || (recentProductIds.length === 1 ? products.find((p) => pId(p) === recentProductIds[0]) : undefined);
-      if (!chosen) {
-        const choices = recentProductIds.map((id) => products.find((p) => pId(p) === id)).filter((p): p is Record<string, unknown> => Boolean(p)).slice(0, 4);
-        base.reply = "Which one would you like me to add? Tap one below, or tell me its name and how many.";
-        base.selectedProductIds = choices.map(pId);
-        base.intent = "clarify";
-        base.clarifyingQuestion = "Which one, and how many?";
-        return base;
-      }
-      const qty = quantityFromMessage(rawMsg) || 1;
-      if (pStock(chosen) <= 0) {
-        base.reply = `${pName(chosen)} from ${pVendor(chosen)} is out of stock right now.`;
-        base.selectedProductIds = products.filter((p) => pStock(p) > 0).slice(0, 4).map(pId);
-        return base;
-      }
-      if (cartVendorId && pVendorId(chosen) && pVendorId(chosen) !== cartVendorId) {
-        base.reply = `Your cart currently has items from ${cartVendorName}. Sheplates delivers from one kitchen per order, so I can't mix in ${pVendor(chosen)}. Pay for the current cart first, or empty it to start a new one.`;
-        base.intent = "clarify";
-        return base;
-      }
-      base.basketProductIds = [pId(chosen)];
-      base.basketItems = [{ productId: pId(chosen), quantity: Math.min(qty, Math.max(1, pStock(chosen))) }];
-      base.selectedProductIds = [pId(chosen)];
-      base.intent = "add_to_basket";
-      base.navigateTo = "Cart";
-      base.reply = `Added ${qty > 1 ? `${qty} x ` : ""}${pName(chosen)} to your cart. Review the delivery details and complete payment on the next page. I never pay for you.`;
-      return base;
-    }
-
     // 5. Natural Language Add to Cart or Option Selection
-    const isAddIntent = /(add|put|buy|want|order|book|take|சேர்|வேண்டும்|வேணும்)/i.test(msg) || isSelectionAnswer;
+    const isAddIntent = /(add|put|buy|want|order|take|சேர்|வேண்டும்|வேணும்)/i.test(msg) || isSelectionAnswer;
     if (isAddIntent) {
       let requestedQty = 1;
       const numMatch = msg.match(/\b(\d+)\s*(pack|packs|packet|packets|bottles?|units?|pieces?|box|boxes)?\b/i);
@@ -1323,7 +1198,7 @@ function groundedCommerceFallback(body: AgentRequest, role: Role, context: Recor
         .replace(/\b(into|in|to)\s*(cart|basket)\b/gi, "")
         .replace(/\b(the\s+|my\s+|this\s+)?(cart|basket)\b/gi, "")
         // Remove add actions
-        .replace(/\b(help\s+me|help|booking|book|add|put|buy|want|order|place|சேர்|கூடையில்|எனக்கு|வேண்டும்|வேணும்)\b/gi, "")
+        .replace(/\b(add|put|buy|want|order|place|சேர்|கூடையில்|எனக்கு|வேண்டும்|வேணும்)\b/gi, "")
         // Remove ordinals & selection words
         .replace(/\b(first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th|top|last|one|two|three|four)\b/gi, "")
         .replace(/\b(option|options|choice|choices)\b/gi, "")
@@ -1395,7 +1270,6 @@ function groundedCommerceFallback(body: AgentRequest, role: Role, context: Recor
             ? `உங்கள் கூடையில் ${requestedQty > 1 ? `${requestedQty} ` : ""}${pName(matched)} சேர்க்கப்பட்டது. கூடையைப் பார்க்கவும்.`
             : `Added ${requestedQty > 1 ? `${requestedQty} packs of ` : ""}${pName(matched)} to your cart. View cart.`;
           base.intent = "add_to_basket";
-          if (wantsCheckout && !isTamil) { base.navigateTo = "Cart"; base.reply += " Review the delivery details and complete payment on the next page. I never pay for you."; }
           return base;
         }
       }
@@ -1546,7 +1420,6 @@ function groundedCommerceFallback(body: AgentRequest, role: Role, context: Recor
         ? `உங்கள் கூடையில் ${requestedQty > 1 ? `${requestedQty} ` : ""}${pName(matched)} சேர்க்கப்பட்டது. கூடையைப் பார்க்கவும்.`
         : `Added ${requestedQty > 1 ? `${requestedQty} packs of ` : ""}${pName(matched)} to your cart. View cart.`;
       base.intent = "add_to_basket";
-      if (wantsCheckout && !isTamil) { base.navigateTo = "Cart"; base.reply += " Review the delivery details and complete payment on the next page. I never pay for you."; }
       return base;
     }
 
@@ -1678,9 +1551,7 @@ export async function POST(request: Request) {
   // The data queries start now and finish while the first model call is in flight (the model does not need them until it asks for a tool).
   const contextPromise = loadAuthorisedContext(auth);
   contextPromise.catch(() => undefined);
-  // If this person's own data cannot be loaded, the agent answers with NO data. It never falls back to data sent by the browser,
-  // so what it knows about a live account always comes from the database under that account's own sign-in.
-  const safeFallbackContext = { role: auth.role, live: false, context: safeDemoContext(auth.role, {}) as Record<string, unknown> };
+  const safeFallbackContext = { role: auth.role, live: false, context: safeDemoContext(auth.role, body.context || {}) as Record<string, unknown> };
   const getContext = async () => {
     try {
       return await contextPromise;
@@ -1729,10 +1600,18 @@ export async function POST(request: Request) {
   };
   const aiAction: AiAction = taskToAction[requestedTask] || "general_ai";
 
-  // Fair-use check (a daily limit per store) before executing any AI task
+  // Check vendor AI credit balance before executing any AI task
   if (auth.role === "vendor" && effectiveVendorId && admin) {
-    const useCheck = await checkVendorAiUse(admin, effectiveVendorId, aiAction);
-    if (!useCheck.allowed) return NextResponse.json({ error: useCheck.message, code: "fair_use_limit" }, { status: 429 });
+    const creditCheck = await checkVendorAiCredits(admin, effectiveVendorId, aiAction);
+    if (!creditCheck.allowed) {
+      return NextResponse.json({
+        error: creditCheck.message || "Insufficient AI credits.",
+        code: "insufficient_credits",
+        buyCreditsUrl: "/?view=Buy+credits",
+        balance: creditCheck.balance,
+        cost: creditCheck.cost,
+      }, { status: 402 });
+    }
   }
 
   // Commerce uses a real model-driven business-tool loop when an external provider is
@@ -1740,9 +1619,10 @@ export async function POST(request: Request) {
   // offline or in demo mode so She Agent never leaves the user with an error screen.
   if (commerce) {
     const runCommerce = async (onReply?: (replySoFar: string) => void) => {
+      const activeModel = process.env.AI_MODEL || process.env.URUV_MODEL || "uruv-chat";
       const result = await runToolDrivenCommerceAgent({
         apiKey: apiKey!,
-        model: process.env.AI_MODEL || process.env.URUV_MODEL || "uruv-light",
+        model: activeModel,
         role: auth.role,
         message: body.message || "",
         history: (body.history || []).slice(-12),
@@ -1793,7 +1673,7 @@ export async function POST(request: Request) {
             await persistAgentTurn(db, auth, activeConversationId, requestedTask, body.message, done.validated as unknown as Record<string, unknown>);
 
             if (auth.role === "vendor" && effectiveVendorId && admin) {
-              void recordVendorAiUse(admin, effectiveVendorId, aiAction).catch((err) => console.warn("[She Agent] Failed to record AI use:", err));
+              void deductVendorAiCredits(admin, effectiveVendorId, aiAction, "She Agent conversation").catch((err) => console.warn("[She Agent] Failed to deduct credits:", err));
             }
             send({ type: "result", source: "assistant", scope: done.scope, result: done.validated });
           } catch (error) {
@@ -1839,7 +1719,7 @@ export async function POST(request: Request) {
       await persistAgentTurn(db, auth, activeConversationId, requestedTask, body.message, done.validated as unknown as Record<string, unknown>);
 
       if (auth.role === "vendor" && effectiveVendorId && admin) {
-        await recordVendorAiUse(admin, effectiveVendorId, aiAction).catch((err) => console.warn("[She Agent] Failed to record AI use:", err));
+        await deductVendorAiCredits(admin, effectiveVendorId, aiAction, "She Agent conversation").catch((err) => console.warn("[She Agent] Failed to deduct credits:", err));
       }
       return NextResponse.json({ source: "assistant", scope: done.scope, result: done.validated });
     } catch (error) {
@@ -1878,7 +1758,7 @@ export async function POST(request: Request) {
   const businessInsightsGuidance = businessInsights ? " For business insights, write for the signed-in role and give concrete, specific observations about what is going well, what needs attention, and the next practical actions, grounded only in the authorised numbers and records." : "";
   const campaignGuidance = campaignStrategy ? " For campaign strategy, suggest up to 3 useful campaigns from permitted commerce behaviour such as purchase category, recency, frequency, budget band, inactivity or product affinity. Do not infer sensitive traits. Campaigns are proposals only and require Super Admin approval before activation." : "";
   const qualityComplaintGuidance = qualityComplaint ? " For a quality complaint, assess only what the attached image and an authorised matching order support. Do not assume spoilage merely because a complaint exists. Give a proportional refund recommendation, but make clear it requires Operations approval." : "";
-  const nutritionGuidance = nutrition ? " For nutrition, give a best-effort typical estimate for exactly one supplied selling pack of the named dish. Prefer a supplied package-label image, package-label text, ingredients, recipe or serving details when there are any; otherwise use the typical Indian home-style or commercial recipe for that dish and say so in the basis. Only when the name is not a food at all, set nutritionAvailable=false and nutrition=null. Never silently substitute a generic food reference for a different dish. Return all macros, keep calories broadly consistent with macronutrients, state the basis and recommend human verification." : "";
+  const nutritionGuidance = nutrition ? " For nutrition, estimate for exactly one supplied selling pack only when there is enough information for a meaningful estimate. Prefer a supplied package-label image, package-label text, ingredients, recipe or serving details over generic assumptions. If the product name/category/pack alone is too ambiguous, set nutritionAvailable=false and nutrition=null instead of inventing values. Never silently substitute a generic food reference. If you do estimate, return all macros, keep calories broadly consistent with macronutrients, state the basis and recommend human verification." : "";
 
   const requestedOrder = body.context?.order && typeof body.context.order === "object" ? body.context.order as Record<string, unknown> : undefined;
   const requestedOrderId = String(requestedOrder?.id || "");
@@ -1970,7 +1850,7 @@ export async function POST(request: Request) {
       ] }]
     : [{ role: "user" as const, content: prompt }];
 
-  const model = process.env.AI_MODEL || process.env.URUV_MODEL || "uruv-light";
+  const model = process.env.AI_MODEL || process.env.URUV_MODEL || "uruv-chat";
   const requestBody = {
     model,
     messages,
@@ -2037,7 +1917,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ source: "assistant", scope: access.context.scope, result: validated });
     }
     if (auth.role === "vendor" && effectiveVendorId && admin) {
-      await recordVendorAiUse(admin, effectiveVendorId, aiAction);
+      await deductVendorAiCredits(admin, effectiveVendorId, aiAction, `She Agent task: ${requestedTask}`);
     }
     await persistAgentTurn(db, auth, activeConversationId, requestedTask, body.message, parsed as Record<string, unknown>);
     return NextResponse.json({ source: "assistant", scope: access.context.scope, result: parsed });

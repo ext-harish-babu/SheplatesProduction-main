@@ -61,7 +61,7 @@ test("the data layer survives a database that does not have the column yet", asy
   assert.match(data, /catch \{ \/\* not deployed yet \*\/ \}/);
   assert.match(data, /\/food_type\/i\.test\(result\.error\.message \|\| ""\)\) result = await supabase\.from\("vendor_menu_items"\)\.insert\(basePayload\)/);
   assert.match(data, /export async function saveLiveProductFoodType/);
-  assert.equal((data.match(/await attachFoodTypes\(/g) || []).length, 4, "marketplace, vendor, staff and guest-store loaders");
+  assert.equal((data.match(/await attachFoodTypes\(/g) || []).length, 3, "marketplace, vendor and staff loaders");
 });
 
 test("marks and the green rating badge are on every customer product view", async () => {

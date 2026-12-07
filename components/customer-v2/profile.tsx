@@ -57,7 +57,7 @@ export function ProfileTab({ session, state, setState, social, people, statuses,
     finally { setPrivacyBusy(false); }
   }
   const myReviews = state.reviews.filter((r) => r.customerEmail === session.email);
-  const links: [string, React.ComponentType<{ className?: string }>][] = [["Wishlist", Heart], ["Profile & food", UserRound], ["Orders", Package], ["My schedule", CalendarDays], ["Food Drops", Zap], ["My quotations", ClipboardCheck], ["Monthly requirement", ListChecks], ["Ticket centre", TicketCheck]];
+  const links: [string, React.ComponentType<{ className?: string }>][] = [["Wishlist", Heart], ["Profile & food", UserRound], ["Orders", Package], ["My schedule", CalendarDays], ["Food Drops", Zap], ["My quotations", ClipboardCheck], ["Ticket centre", TicketCheck]];
   const active = statuses.mine.length;
   return <div className="mx-auto max-w-3xl space-y-5">
     <section className="k-prof">
@@ -104,7 +104,7 @@ export function ProfileTab({ session, state, setState, social, people, statuses,
 const VENDOR_TABS = ["Menu", "Weekly menu", "New Products", "Schedule", "Food Drops", "About", "Shorts", "Reviews"] as const;
 type VendorTabKey = (typeof VENDOR_TABS)[number];
 
-function ProductRow({ product, state, customerEmail, onAdd, onPlan, onToggleWishlist, isNew, planLabel = "Schedule" }: { product: Product; state: V3State; customerEmail: string; onAdd: (p: Product) => void; onPlan: (p: Product) => void; onToggleWishlist: (p: Product) => void; isNew?: boolean; planLabel?: string }) {
+function ProductRow({ product, state, customerEmail, onPlan, onToggleWishlist, isNew, planLabel = "Schedule" }: { product: Product; state: V3State; customerEmail: string; onAdd?: (p: Product) => void; onPlan: (p: Product) => void; onToggleWishlist: (p: Product) => void; isNew?: boolean; planLabel?: string }) {
   const isWishlisted = state.wishlist.some((item) => item.customerEmail === customerEmail && item.productId === product.id);
   const [descExpanded, setDescExpanded] = useState(false);
   const hasDesc = Boolean(product.description?.trim());
@@ -142,8 +142,8 @@ function VendorDropRow({ drop, onClaim }: { drop: FoodDrop; onClaim: (d: FoodDro
   const currentTime = new Date(now);
   const status = dropDisplayStatus(drop, currentTime);
   const schedule = foodDropSchedule(drop);
-  return <div className="flex items-center gap-3 rounded-2xl border border-stone-200/70 bg-white p-3"><div className="min-w-0 flex-1"><div className="truncate text-sm font-black">{drop.title}</div><div className="mt-0.5 text-xs font-bold text-stone-500">{status === "live" ? <>LIVE · Closes in {formatCountdown(schedule.endsAt.toISOString(), currentTime)}</> : <>Scheduled — Starts at 6:00 PM</>} · {drop.remainingQuantity} left · {discountPercent(drop)}% off</div><div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-stone-100"><div className="h-full bg-[#155F65]" style={{ width: `${claimedPercent(drop)}%` }} /></div></div>
-    <div className="text-right"><div className="font-black">{money(drop.dropPrice)}</div><button type="button" aria-label="Claim Food Drop" disabled={busy || status !== "live" || drop.remainingQuantity <= 0} onClick={async () => { setBusy(true); try { await onClaim(drop, 1); } finally { setBusy(false); } }} className={`mt-1 rounded-full px-4 py-1.5 text-xs font-black text-white disabled:cursor-not-allowed ${status === "live" ? "bg-[#155F65]" : "bg-[#8FA9AB]"}`}>{busy ? "Claiming…" : status === "live" ? "Claim now" : "Opens at 6 PM"}</button></div></div>;
+  return <div className="flex items-center gap-3 rounded-2xl border border-stone-200/70 bg-white p-3"><div className="min-w-0 flex-1"><div className="truncate text-sm font-black">{drop.title}</div><div className="mt-0.5 text-xs font-bold text-stone-500">{status === "live" ? <>LIVE · Closes in {formatCountdown(schedule.endsAt.toISOString(), currentTime)}</> : <>Scheduled — Starts at 12:00 PM</>} · {drop.remainingQuantity} left · {discountPercent(drop)}% off</div><div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-stone-100"><div className="h-full bg-[#155F65]" style={{ width: `${claimedPercent(drop)}%` }} /></div></div>
+    <div className="text-right"><div className="font-black">{money(drop.dropPrice)}</div><button type="button" aria-label="Add to cart" disabled={busy || status !== "live" || drop.remainingQuantity <= 0} onClick={async () => { setBusy(true); try { await onClaim(drop, 1); } finally { setBusy(false); } }} className={`mt-1 rounded-full px-4 py-1.5 text-xs font-black text-white disabled:cursor-not-allowed ${status === "live" ? "bg-[#155F65]" : "bg-[#E1AE9B]"}`}>{busy ? "Adding…" : status === "live" ? "Add to orders" : "Available at 12 PM"}</button></div></div>;
 }
 
 export function VendorProfileDialog({ vendorId, onClose, state, customerEmail, social, profile, onAdd, onPlan, onToggleWishlist, onClaimDrop, onFollowed, shorts = [], onOpenShorts, cartLines = [], onViewCart, tomorrow = "", isGuest = false, onRequireAuth }: {
@@ -238,7 +238,7 @@ export function VendorProfileDialog({ vendorId, onClose, state, customerEmail, s
           {tab === "Menu" && (products.length ? <><h3 className="text-sm font-black">Today&apos;s Menu ({products.length})</h3>{products.map((p) => <ProductRow key={p.id} product={p} state={state} customerEmail={customerEmail} onAdd={handleAdd} onPlan={handlePlan} onToggleWishlist={handleToggleWishlist} />)}</> : <EmptyState emoji="🍽️" title="Nothing on the menu today" body="This vendor hasn&apos;t published any items right now." />)}
           {tab === "Weekly menu" && <WeeklyMenuTab vendor={vendor} state={state} tomorrow={tomorrow} onPlan={handlePlan} />}
           {tab === "New Products" && (products.length ? products.slice(0, 4).map((p) => <ProductRow key={p.id} product={p} state={state} customerEmail={customerEmail} onAdd={handleAdd} onPlan={handlePlan} onToggleWishlist={handleToggleWishlist} isNew />) : <EmptyState emoji="✨" title="No new products" body="Newly added items appear here first." />)}
-          {tab === "Schedule" && (products.length ? <><p className="text-xs font-bold text-stone-500">Pick any item and set how often you want it — daily, weekly or on custom days.</p>{products.map((p) => <ProductRow key={p.id} product={p} state={state} customerEmail={customerEmail} onAdd={handleAdd} onPlan={handlePlan} onToggleWishlist={handleToggleWishlist} />)}</> : <EmptyState emoji="🔁" title="No items to schedule" body="Items you can schedule appear here." />)}
+          {tab === "Schedule" && (products.length ? <><p className="text-xs font-bold text-stone-500">Pick any item and set how often you want it — daily, weekly or on custom days.</p>{products.map((p) => <ProductRow key={p.id} product={p} state={state} customerEmail={customerEmail} onAdd={handleAdd} onPlan={handlePlan} onToggleWishlist={handleToggleWishlist} />)}</> : <EmptyState emoji="🔁" title="No scheduled items" body="Items you can schedule appear here." />)}
           {tab === "Food Drops" && (drops.length ? drops.map((d) => <VendorDropRow key={d.id} drop={d} onClaim={handleClaimDrop} />) : <EmptyState emoji="⚡" title="No drops scheduled" body="Follow this vendor to hear first when they post surplus or a limited batch." />)}
           {tab === "About" && (
             <div className="space-y-4 rounded-3xl border border-stone-200/70 bg-[#FBFDFD] p-5 sm:p-6 text-sm">
@@ -280,19 +280,20 @@ export function VendorProfileDialog({ vendorId, onClose, state, customerEmail, s
     </div>
     {qrOpen && (
       <Dialog open onOpenChange={(v) => !v && setQrOpen(false)}>
-        <DialogContent className="max-h-[92vh] w-full max-w-[calc(100%-2rem)] overflow-y-auto rounded-[28px] p-6 sm:max-w-3xl">
+        <DialogContent className="max-h-[92vh] w-full max-w-[calc(100%-2rem)] overflow-y-auto rounded-[28px] p-6 sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-lg font-black">{vendor.businessName} QR Code</DialogTitle>
             <DialogDescription>Scan to view kitchen menu, schedule orders, and share with neighbours.</DialogDescription>
           </DialogHeader>
           <div className="mt-2" data-testid="kitchen-profile-qr-modal">
             <VendorQrCode
-              publicView
               vendorId={vendor.id}
               vendorName={vendor.businessName}
+              vendor={vendor}
               vendorCategory={vendor.category}
               vendorAddress={vendor.address}
               vendorLogo={vendor.logoUrl || photo}
+              customerView
             />
           </div>
         </DialogContent>

@@ -5,7 +5,7 @@ import test from "node:test";
 const app = await readFile(new URL("../components/sheplates-v3.tsx", import.meta.url), "utf8");
 
 test("a vendor who applies in live mode is saved to the database, not only to the browser", () => {
-  const onboarding = app.slice(app.indexOf("function VendorOnboarding("), app.indexOf("function VendorOnboarding(") + 9000);
+  const onboarding = app.slice(app.indexOf("function VendorOnboarding("), app.indexOf("function VendorOnboarding(") + 7000);
   assert.match(onboarding, /let vendorId = id\("VEN"\)/);
   assert.match(onboarding, /vendorId = await submitLiveVendorApplication\(/);
 });

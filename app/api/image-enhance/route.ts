@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { uruvImageEdit, uruvApiKey, UruvAiError } from "@/lib/uruv-ai";
 import { adminClient } from "@/lib/product-image-server";
-import { checkVendorAiUse, recordVendorAiUse } from "@/lib/ai-fair-use";
+import { checkVendorAiCredits, deductVendorAiCredits } from "@/lib/ai-credits-server";
 import { validateFoodName } from "@/lib/food-name-validator";
 
 async function callerFromRequest(request: Request) {
@@ -30,8 +30,16 @@ export async function POST(request: Request) {
 
   const admin = adminClient();
   if (caller.role === "vendor" && caller.vendorId && admin) {
-    const useCheck = await checkVendorAiUse(admin, caller.vendorId, "image_enhance");
-    if (!useCheck.allowed) return NextResponse.json({ error: useCheck.message, code: "fair_use_limit" }, { status: 429 });
+    const creditCheck = await checkVendorAiCredits(admin, caller.vendorId, "image_enhance");
+    if (!creditCheck.allowed) {
+      return NextResponse.json({
+        error: creditCheck.message || "Insufficient AI credits to enhance images.",
+        code: "insufficient_credits",
+        buyCreditsUrl: "/?view=Buy+credits",
+        balance: creditCheck.balance,
+        cost: creditCheck.cost,
+      }, { status: 402 });
+    }
   }
 
   const body = await request.json() as { imageDataUrl?: string; productName?: string; name?: string; category?: string };
@@ -69,20 +77,11 @@ export async function POST(request: Request) {
 
     // Deduct credits only upon success
     if (caller.role === "vendor" && caller.vendorId && admin) {
-      await recordVendorAiUse(admin, caller.vendorId, "image_enhance");
+      await deductVendorAiCredits(admin, caller.vendorId, "image_enhance", `Enhanced image for ${productName || "product"}`);
     }
 
     if (item?.b64_json) return NextResponse.json({ imageDataUrl: `data:image/png;base64,${item.b64_json}`, source: "uruv" });
-    if (item?.url) {
-      // The provider's address expires, so the picture is fetched now and handed back as image data the product form can store.
-      const download = await fetch(item.url).catch(() => null);
-      if (download?.ok) {
-        const type = download.headers.get("content-type")?.split(";")[0] || "image/png";
-        const buffer = Buffer.from(await download.arrayBuffer());
-        if (type.startsWith("image/")) return NextResponse.json({ imageDataUrl: `data:${type};base64,${buffer.toString("base64")}`, source: "uruv" });
-      }
-      return NextResponse.json({ imageUrl: item.url, source: "uruv" });
-    }
+    if (item?.url) return NextResponse.json({ imageUrl: item.url, source: "uruv" });
     return NextResponse.json({ error: "Image enhancement returned no image." }, { status: 502 });
   } catch (err) {
     const status = err instanceof UruvAiError ? err.status : 502;

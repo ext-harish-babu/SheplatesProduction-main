@@ -38,8 +38,7 @@ export async function loadLiveCampaigns(): Promise<LiveCampaign[]> {
 
 export function recordCampaignEvent(id: string, kind: "view" | "click") {
   if (!isLiveSupabaseMode()) return;
-  // A Supabase query is only sent once something reads its result, so the call must end in .then().
-  void getSupabaseBrowserClient()?.rpc("record_campaign_event", { p_campaign: id, p_kind: kind }).then((res) => { if (res?.error) console.warn("Could not record the campaign event", res.error.message); });
+  void getSupabaseBrowserClient()?.rpc("record_campaign_event", { p_campaign: id, p_kind: kind });
 }
 
 /** The campaigns this customer should see now. Live mode asks the database every minute; demo mode applies the same rules locally. */

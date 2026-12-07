@@ -221,7 +221,7 @@ SHEPLATES_ADMIN_NAME=Super Admin
 
 See `supabase/SETUP.md` for environment variables and the RLS test matrix.
 
-## She Agent (AI)
+## She Agent AI Integration
 
 `app/api/agent/route.ts` uses the URUV-compatible chat-completions API when an AI key is configured. In live Supabase mode, the endpoint validates the caller's bearer token, derives the role from `profiles`, and queries data through the caller's RLS session. It does not trust a role supplied by browser code. Without an AI key it returns deterministic, testable recommendations.
 

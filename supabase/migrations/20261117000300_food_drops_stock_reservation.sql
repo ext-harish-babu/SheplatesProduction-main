@@ -3,24 +3,6 @@
 -- Atomically reserves units from vendor_menu_items.stock_quantity on create/increase,
 -- and refunds unsold units on edit/decrease or cancel.
 
--- 0. Who may manage a vendor's Food Drops: that vendor's own staff, Operations and Super Admin.
--- Calls made with the server key (no signed-in user) are internal and allowed.
-create or replace function public.food_drop_caller_may_manage(p_vendor_id uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select auth.uid() is null
-    or exists (
-      select 1 from public.profiles pr
-      where pr.id = auth.uid()
-        and (pr.vendor_id = p_vendor_id or pr.role in ('admin', 'operations'))
-    );
-$$;
-grant execute on function public.food_drop_caller_may_manage(uuid) to authenticated;
-
 -- 1. Create Food Drop with atomic stock check and reservation
 create or replace function public.create_food_drop_with_stock(
   p_vendor_id uuid,
@@ -44,9 +26,6 @@ declare
   v_ends_at timestamptz;
   v_drop public.food_drops;
 begin
-  if not public.food_drop_caller_may_manage(p_vendor_id) then
-    raise exception 'You can only manage Food Drops for your own store.' using errcode = '42501';
-  end if;
   if p_total_quantity is null then
     raise exception 'Please enter the number of units available.' using errcode = '22023';
   end if;
@@ -124,9 +103,6 @@ begin
   from public.food_drops
   where id = p_drop_id
   for update;
-  if v_drop.id is not null and not public.food_drop_caller_may_manage(v_drop.vendor_id) then
-    raise exception 'You can only manage Food Drops for your own store.' using errcode = '42501';
-  end if;
 
   if v_drop.id is null then
     raise exception 'Food Drop not found.' using errcode = 'P0002';
@@ -204,9 +180,6 @@ begin
   from public.food_drops
   where id = p_drop_id
   for update;
-  if v_drop.id is not null and not public.food_drop_caller_may_manage(v_drop.vendor_id) then
-    raise exception 'You can only manage Food Drops for your own store.' using errcode = '42501';
-  end if;
 
   if v_drop.id is null then
     raise exception 'Food Drop not found.' using errcode = 'P0002';

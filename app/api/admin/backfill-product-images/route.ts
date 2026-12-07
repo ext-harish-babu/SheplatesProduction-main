@@ -38,19 +38,17 @@ export async function GET(request: Request) {
   }
 }
 
-/** Draws a picture for one product type per request by default (each takes about 40 seconds), so a request never outlives the web server's wait; the screen repeats the call and skips the kinds that were refused. */
+/** Draws pictures for a few product types at a time (two by default) so each request stays short; the screen repeats the call. */
 export async function POST(request: Request) {
   try {
     const checked = await guard(request);
     if (checked.error) return checked.error;
     const admin = checked.admin!;
-    const body = await request.json().catch(() => ({})) as { limit?: number; skip?: string[] };
-    const limit = Math.min(2, Math.max(1, Math.floor(Number(body.limit) || 1)));
-    const skip = new Set(Array.isArray(body.skip) ? body.skip.map(String) : []);
+    const body = await request.json().catch(() => ({})) as { limit?: number };
+    const limit = Math.min(4, Math.max(1, Math.floor(Number(body.limit) || 2)));
     const { groups } = await missing(admin);
     let generated = 0, reused = 0, failed = 0, message = "";
-    const failedKeys: string[] = [];
-    const keys = [...groups.keys()].filter((key) => !skip.has(key)).slice(0, limit);
+    const keys = [...groups.keys()].slice(0, limit);
     for (const key of keys) {
       const rows = groups.get(key)!;
       try {
@@ -60,12 +58,11 @@ export async function POST(request: Request) {
       } catch (error) {
         if (error instanceof ImageError && (error.status === 429 || error.status === 503)) { message = error.message; break; }
         failed += 1;
-        failedKeys.push(key);
         if (error instanceof ImageError) message = error.message;
       }
     }
     const after = await missing(admin);
-    return NextResponse.json({ generated, reused, failed, failedKeys, remainingProducts: after.products, remainingKinds: [...after.groups.keys()].filter((key) => !skip.has(key) && !failedKeys.includes(key)).length, totalKinds: after.groups.size, message });
+    return NextResponse.json({ generated, reused, failed, remainingProducts: after.products, remainingKinds: after.groups.size, message });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Backfill failed." }, { status: error instanceof ImageError ? error.status : 500 });
   }

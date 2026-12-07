@@ -6,7 +6,7 @@ test.describe("Customer product tour", () => {
     await resetTourCompletion(DEMO.customer.email);
     await loginAsCustomer(page);
 
-    const step1 = page.getByText("Step 1 of 8");
+    const step1 = page.getByText("Step 1 of 9");
     await expect(step1).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText("Your delivery location")).toBeVisible();
 
@@ -28,7 +28,7 @@ test.describe("Customer product tour", () => {
     const accountTrigger = page.locator('[data-tour="account"]:visible, [data-tour="account-mobile"]:visible').first();
     await accountTrigger.click();
     await page.getByRole("button", { name: /Help.*Product tour/ }).click();
-    await expect(page.getByText("Step 1 of 8")).toBeVisible();
+    await expect(page.getByText("Step 1 of 9")).toBeVisible();
     await page.getByRole("dialog", { name: "Product tour" }).getByRole("button", { name: "Skip", exact: true }).click();
   });
 });

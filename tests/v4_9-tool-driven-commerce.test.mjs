@@ -18,9 +18,7 @@ test("customer commerce uses a model-driven business-tool loop", () => {
 });
 
 test("natural discovery is delegated to the model rather than phrase routing", () => {
-  // The model instructions are text, not routing code: look for phrase routing only outside the instruction templates.
-  const codeOnly = runtime.replace(/`[^`]*`/g, "``");
-  assert.doesNotMatch(codeOnly, /if\s*\(.*near me.*\)/i);
+  assert.doesNotMatch(runtime, /if\s*\(.*near me.*\)/i);
   assert.doesNotMatch(runtime, /what products are available near me/i);
   assert.match(runtime, /Understand normal human language semantically/);
   assert.match(runtime, /If the user says 'near me', 'available', 'low calorie'/);

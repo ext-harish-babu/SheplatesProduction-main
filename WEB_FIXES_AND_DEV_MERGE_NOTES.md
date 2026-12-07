@@ -12,7 +12,7 @@
 | 6 | Ask She Agent stuck on "Analysing…" | No time limit anywhere; a slow model left the button spinning | 40 s limit on the server with a plain reading of the store's numbers as the fallback, 60 s limit in the page, 75 s per model call and 90 s in the chat window. Big stores are capped before the prompt is built. |
 
 ## Developers' changes merged (three-way merge against the plum base)
-Compliance documents, the T&C viewer and PDF, Food Drops in the shared basket and checkout, P0 Connect category list, commerce route fixes, Razorpay price fix, and their tests. Their styling was re-themed to the teal palette.
+Compliance documents, the T&C viewer and PDF, Food Drops in the shared basket and checkout, P0 Connect category list, commerce route fixes, Razorpay price fix, and their tests. Their styling was re-themed to the teal palette. Not taken: the `codex-preview` meta tag.
 
 Deliberate differences from their zip:
 * PAN, bank account, IFSC and registration numbers are **not** stored on `vendors` (customers can read verified vendors). They live with their document in `vendor_documents`, readable only by the vendor and Operations / Super Admin. `V9_20` removes the four columns if they are empty.

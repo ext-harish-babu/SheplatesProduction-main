@@ -55,28 +55,23 @@ begin
 end;
 $$;
 
--- 4. RLS policies on public.orders to isolate vendors from unpaid orders.
--- Vendors cannot read the payments table directly (payments are private to the customer and Operations), so the paid check
--- runs inside a security definer function. A plain sub-select in the policy would run with the vendor's own rights and see nothing.
-create or replace function public.order_is_paid_or_food_drop(p_order uuid)
-returns boolean
-language sql stable security definer set search_path = public as $$
-  select exists (
-    select 1 from public.payments p
-    where p.order_id = p_order
-      and (lower(p.status) in ('paid', 'captured', 'success') or p.provider = 'food_drop_pickup')
-  );
-$$;
-revoke all on function public.order_is_paid_or_food_drop(uuid) from public, anon;
-grant execute on function public.order_is_paid_or_food_drop(uuid) to authenticated, service_role;
-
+-- 4. RLS policies on public.orders to isolate vendors from unpaid orders:
 drop policy if exists orders_party_read on public.orders;
 create policy orders_party_read on public.orders for select using (
   customer_id = auth.uid()
   or public.current_app_role() in ('operations', 'admin')
   or (
     public.owns_vendor(vendor_id)
-    and public.order_is_paid_or_food_drop(orders.id)
+    and (
+      exists (
+        select 1 from public.payments p
+        where p.order_id = orders.id and lower(p.status) in ('paid', 'captured', 'success')
+      )
+      or exists (
+        select 1 from public.payments p
+        where p.order_id = orders.id and p.provider = 'food_drop_pickup'
+      )
+    )
   )
 );
 
@@ -86,11 +81,20 @@ create policy orders_vendor_ops_update on public.orders for update using (
   public.current_app_role() in ('operations', 'admin')
   or (
     public.owns_vendor(vendor_id)
-    and public.order_is_paid_or_food_drop(orders.id)
+    and (
+      exists (
+        select 1 from public.payments p
+        where p.order_id = orders.id and lower(p.status) in ('paid', 'captured', 'success')
+      )
+      or exists (
+        select 1 from public.payments p
+        where p.order_id = orders.id and p.provider = 'food_drop_pickup'
+      )
+    )
   )
 );
 
--- 6. Server function to expire unpaid orders older than 30 minutes
+-- 6. Server function to expire unpaid orders older than 30 minutes and release stock
 create or replace function public.expire_unpaid_orders(p_timeout_minutes integer default 30)
 returns integer
 language plpgsql security definer set search_path = public as $$
@@ -114,7 +118,14 @@ begin
     set status = 'expired', updated_at = now()
     where order_id = order_rec.id and lower(status) = 'pending';
 
-    -- Food Drop orders are paid at the store (provider food_drop_pickup) and are never selected above, so no Food Drop stock needs releasing here.
+    -- Release food drop reserved units if any
+    update public.food_drops fd
+    set claimed_units = greatest(0, fd.claimed_units - oi.quantity),
+        updated_at = now()
+    from public.order_items oi
+    where oi.order_id = order_rec.id
+      and oi.food_drop_id is not null
+      and fd.id = oi.food_drop_id;
 
     expired_count := expired_count + 1;
   end loop;

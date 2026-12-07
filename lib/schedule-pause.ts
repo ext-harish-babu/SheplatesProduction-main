@@ -122,27 +122,24 @@ export async function logScheduleHistory(
   }
 ) {
   try {
-    const inserted = await admin.from("product_schedule_history").insert({
+    await admin.from("product_schedule_history").insert({
       schedule_id: params.scheduleId,
       action: params.action,
       previous_status: params.previousStatus,
       new_status: params.newStatus,
-      // The scheduled job acts as "system", which is not a user id: store no actor for it.
-      actor_id: params.actorId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.actorId) ? params.actorId : null,
+      actor_id: params.actorId || null,
       actor_email: params.actorEmail || null,
       actor_role: params.actorRole || null,
       reason: params.reason || null,
       metadata: params.metadata || {},
     });
-    if (inserted.error) console.warn("[schedule history] could not be saved:", inserted.error.message);
   } catch {
     // Graceful fallback if table is not yet created in live DB
   }
 
   try {
     await admin.from("audit_log").insert({
-      // The scheduled job acts as "system", which is not a user id: store no actor for it.
-      actor_id: params.actorId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.actorId) ? params.actorId : null,
+      actor_id: params.actorId || null,
       actor_email: params.actorEmail || "system",
       actor_role: params.actorRole || "system",
       action: `schedule_${params.action}`,

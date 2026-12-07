@@ -1,4 +1,4 @@
-import { PLAN_LIMITS, normalizePlanCode, type PlanCode } from "./plans.ts";
+import { PLAN_LIMITS, normalizePlanCode, type PlanCode } from "./plans";
 
 export type VendorOnboardingStatus =
   | "registered"
@@ -43,6 +43,7 @@ export type PlanOffering = {
   gstPercent: number;
   gstAmountInr: number;
   totalAmountInr: number;
+  includedAiCredits: number;
   commissionPercent: number;
   moduleName: string;
   highlights: string[];
@@ -56,7 +57,7 @@ export function getConfigurablePlans(gstPercent = getGstRatePercent()): PlanOffe
     const totalAmountInr = Math.round((p.monthlyPrice + gstAmountInr) * 100) / 100;
     const highlights: string[] = [
       p.maxProducts === Infinity ? "Unlimited catalogue products" : `Up to ${p.maxProducts} catalogue products`,
-      "She Agent assistant included (fair use)",
+      `${p.includedAiCredits} AI credits included / month`,
       p.whatsappLeads ? "Direct WhatsApp customer leads (0% commission)" : `${p.defaultCommissionPercent}% platform commission on orders`,
       p.ordering ? "Online ordering & scheduled deliveries" : "Store listing & enquiry leads",
       p.maxFoodDrops > 0 ? `Up to ${p.maxFoodDrops} Food Drops` : "No Food Drops",
@@ -70,6 +71,7 @@ export function getConfigurablePlans(gstPercent = getGstRatePercent()): PlanOffe
       gstPercent,
       gstAmountInr,
       totalAmountInr,
+      includedAiCredits: p.includedAiCredits,
       commissionPercent: p.defaultCommissionPercent,
       moduleName: code === "taster" ? "Listing Module — Taster Plan" : `Ordering Module — ${p.name} Plan`,
       highlights,
@@ -92,6 +94,7 @@ export function calculatePlanBilling(planCode: string, gstPercent = getGstRatePe
     totalInr,
     totalPaise: Math.round(totalInr * 100),
     commissionPercent: plan.defaultCommissionPercent,
+    includedAiCredits: plan.includedAiCredits,
   };
 }
 
@@ -259,7 +262,7 @@ Monthly Subscription Fee: ₹${billing.baseInr.toFixed(2)} per month (exclusive 
 Applicable GST (${billing.gstPercent}%): ₹${billing.gstInr.toFixed(2)}
 Total Monthly Payable: ₹${billing.totalInr.toFixed(2)}
 Platform Commission: ${billing.commissionPercent}%${billing.planCode === "taster" ? " (Listing only via WhatsApp leads)" : " on completed online orders"}
-She Agent assistant: included under fair use
+Included AI Credits: ${billing.includedAiCredits} credits per month
 Subscription Start Date: ${startDate}
 
 3. Vendor Eligibility & FSSAI Compliance

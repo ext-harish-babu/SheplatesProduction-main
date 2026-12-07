@@ -74,7 +74,7 @@ test.describe("Vendor Onboarding Terms & Conditions Integration", () => {
     await expect(page.getByRole("heading", { name: "Food certification" })).toBeVisible();
 
     // Fill FSSAI & Expiry
-    await page.getByLabel("Food certificate / FSSAI number").fill("12345678901234");
+    await page.getByLabel("Food certificate / FSSAI number").fill("FSSAI-123456789012");
     await page.getByLabel("Expiry date").fill("2028-12-31");
 
     // Upload mock certificate

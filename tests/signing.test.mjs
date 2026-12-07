@@ -16,8 +16,8 @@ function pngBytes(w = 60, h = 24) {
 }
 const dataUrl = (b) => `data:image/png;base64,${b.toString("base64")}`;
 
-test("the document exists on disk, so the fingerprint is of the real file", () => {
-  assert.deepEqual(AGREEMENT_DOCUMENTS.map((d) => d.id), ["partnership_agreement"]);
+test("both documents exist on disk, so the fingerprint is of the real file", () => {
+  assert.deepEqual(AGREEMENT_DOCUMENTS.map((d) => d.id), ["partnership_agreement", "terms_conditions"]);
   for (const d of AGREEMENT_DOCUMENTS) { const bytes = readFileSync(new URL(`../public/docs/${d.file}`, import.meta.url)); assert.equal(bytes.subarray(0, 4).toString(), "%PDF", d.title); assert.equal(sha256Hex(bytes).length, 64); }
 });
 

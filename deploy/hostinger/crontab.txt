@@ -6,9 +6,6 @@ BASE=https://app.sheplates.com
 # Send queued emails (order mails, signing codes, settlements) every minute
 * * * * *   curl -fsS -m 50 -X POST "$BASE/api/cron/email-outbox" -H "x-cron-secret: $CRON_SECRET" >/dev/null 2>&1
 
-# Close schedules paused for more than 15 days, send pause reminders, and expire unpaid orders older than 30 minutes (every 10 minutes)
-*/10 * * * * curl -fsS -m 50 -X POST "$BASE/api/cron/schedule-deadline" -H "x-cron-secret: $CRON_SECRET" >/dev/null 2>&1
-
 # Remove expired customer statuses every hour
 5 * * * *   curl -fsS -m 50 -X POST "$BASE/api/statuses/purge" -H "x-cron-secret: $STATUS_PURGE_SECRET" >/dev/null 2>&1
 

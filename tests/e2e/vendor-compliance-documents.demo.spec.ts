@@ -69,7 +69,7 @@ test.describe("Vendor Onboarding - 6 Compliance Documents (PDF only)", () => {
     await expect(page.getByText(/Strict Document Format Requirement: PDF Only/i)).toBeVisible();
 
     // 1. Mandatory Food Safety Certificate (FSSAI)
-    await page.locator("#fssai-number-input").fill("11223344556677");
+    await page.locator("#fssai-number-input").fill("FSSAI-11223344556677");
     await page.getByLabel("Expiry date").fill("2029-06-30");
 
     // Upload FSSAI PDF

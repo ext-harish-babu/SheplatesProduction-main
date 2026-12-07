@@ -13,7 +13,7 @@ test("customer commerce snapshots include assignments and staff scoped to that c
   assert.match(route, /from\("delivery_assignments"\)[\s\S]*?\.in\("order_id", customerOrderIds\)/);
   assert.match(route, /const assignedStaffIds = \[\.\.\.new Set\(assignments\.map/);
   assert.match(route, /from\("vendor_delivery_staff"\)[\s\S]*?\.in\("id", assignedStaffIds\)/);
-  assert.match(route, /return \{ orders: visibleOrders, schedules: schedules\.data \|\| \[\], staff, assignments/);
+  assert.match(route, /return \{ orders: orders\.data \|\| \[\], schedules: schedules\.data \|\| \[\], staff, assignments/);
 });
 
 test("vendor assignment writes remain persisted and both order views resolve the assigned person", async () => {

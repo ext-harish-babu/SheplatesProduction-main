@@ -66,7 +66,7 @@ test("Store & radius: the map is in the same card as the address and radius, and
   const card = app.slice(app.indexOf('data-testid="store-location-card"'), app.indexOf('data-testid="store-location-card"') + 2600);
   assert.ok(card.indexOf("Full store address") < card.indexOf('data-testid="store-map"'));
   assert.ok(card.indexOf('data-testid="store-map"') < card.indexOf("Supply radius"));
-  assert.match(app, /min-w-0 max-w-full space-y-1 overflow-hidden rounded-2xl border border-stone-200 bg-white max-h-56/, "suggestions are clipped to the card and sit in the page flow, so they never cover the buttons below");
+  assert.match(app, /min-w-0 max-w-full space-y-1 overflow-hidden rounded-2xl border border-stone-200 bg-white\/95/, "suggestions are clipped to the card");
 });
 
 test("Food Drops: a database refusal is explained, whole units only, and the demo can create one", async () => {
@@ -74,7 +74,7 @@ test("Food Drops: a database refusal is explained, whole units only, and the dem
   assert.match(lib, /vendor_has_entitlement/);
   assert.match(lib, /does not include Food Drops/);
   const app = await read("components/sheplates-v3.tsx");
-  assert.match(await read("lib/food-drops.ts"), /Please enter a whole number of units/);
+  assert.match(app, /Enter a whole number of units available/);
   assert.match(app, /isLiveSupabaseMode\(\)\s*\?\s*await createLiveFoodDrop/);
   assert.match(app, /if \(isLiveSupabaseMode\(\)\) await cancelLiveFoodDrop/);
 });

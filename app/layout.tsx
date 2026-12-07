@@ -34,7 +34,7 @@ export const metadata: Metadata = {
     apple: "/apple-touch-icon.png",
   },
   other: {
-    "preview-mode": "development",
+    "codex-preview": "development",
   },
 };
 

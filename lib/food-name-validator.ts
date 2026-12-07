@@ -15,40 +15,44 @@
 
 /** Words that definitively identify a non-food product regardless of category. */
 const NON_FOOD_KEYWORDS: string[] = [
-  // Only words that can never be part of a food or drink name. Words that appear in real food names (powder, cream, syrup,
-  // seed, pot, ring, flower, plant, bag, tablet, table, key, rack, top, cap, iron, paper, game, coat ...) are deliberately NOT
-  // here: those names go to the AI check instead, so "Turmeric Powder", "Ice Cream" or "Pot Biryani" are never refused.
   // Electronics
-  "phone", "iphone", "ipad", "macbook", "mobile", "smartphone", "laptop", "computer", "desktop",
+  "phone", "mobile", "smartphone", "tablet", "laptop", "computer", "pc", "desktop",
   "headphone", "headset", "earphone", "earbud", "earpod", "airpod", "speaker",
-  "keyboard", "mouse", "charger", "cable", "adapter", "powerbank", "power bank", "usb", "hdmi", "monitor", "television",
-  "camera", "projector", "printer", "scanner", "router", "modem", "smartwatch", "watch", "clock",
+  "keyboard", "mouse", "charger", "cable", "wire", "adapter", "battery", "powerbank",
+  "power bank", "usb", "hdmi", "monitor", "tv", "television", "camera", "lens",
+  "projector", "printer", "scanner", "router", "modem", "wifi", "bluetooth",
+  "smartwatch", "watch", "clock",
   // Clothing / fashion
-  "shirt", "tshirt", "t-shirt", "blouse", "trouser", "jeans", "skirt", "saree", "kurta", "kurti", "lehenga", "blazer",
-  "jacket", "sweater", "hoodie", "sweatshirt", "underwear", "sock", "shoe", "sandal", "slipper", "chappal", "scarf",
-  "helmet", "wallet", "purse", "handbag", "backpack", "luggage",
+  "shirt", "tshirt", "t-shirt", "blouse", "top", "trouser", "pant", "jeans", "shorts",
+  "skirt", "dress", "saree", "kurta", "kurti", "lehenga", "suit", "blazer", "jacket",
+  "coat", "sweater", "hoodie", "sweatshirt", "underwear", "bra", "sock", "shoe",
+  "sandal", "slipper", "boot", "chappal", "belt", "tie", "scarf", "cap", "hat",
+  "helmet", "glove", "wallet", "purse", "handbag", "bag", "backpack", "luggage",
   // Furniture / home
-  "sofa", "chair", "desk", "mattress", "pillow", "blanket", "curtain", "carpet", "wardrobe", "cupboard", "almirah",
-  "air conditioner", "refrigerator", "fridge", "washing machine", "microwave", "vacuum",
+  "sofa", "chair", "table", "desk", "bed", "mattress", "pillow", "blanket", "curtain",
+  "carpet", "rug", "shelf", "rack", "wardrobe", "cupboard", "almirah", "fan", "ac",
+  "air conditioner", "refrigerator", "fridge", "washing machine", "microwave",
+  "iron", "vacuum",
   // Stationery / office
-  "pen", "pencil", "eraser", "ruler", "notebook", "stapler", "scissor", "envelope",
-  // Toys
-  "toy", "doll", "puzzle", "lego", "board game",
-  // Vehicles
-  "car", "bike", "bicycle", "scooter", "tyre", "tire",
-  // Personal care and medicine
-  "shampoo", "conditioner", "soap bar", "detergent", "toothbrush", "toothpaste", "deodorant", "perfume", "cologne",
-  "lotion", "moisturizer", "sunscreen", "lipstick", "makeup", "cosmetic", "mascara", "face powder", "talcum powder",
-  "baby powder", "medicine", "injection", "bandage",
+  "pen", "pencil", "eraser", "ruler", "notebook", "book", "paper", "file", "folder",
+  "stapler", "scissor", "glue", "tape", "envelope", "stamp",
+  // Toys / games
+  "toy", "doll", "puzzle", "game", "lego", "board game",
+  // Vehicles / accessories
+  "car", "bike", "bicycle", "scooter", "helmet", "tyre", "tire",
+  // Personal care (non-food)
+  "shampoo", "conditioner", "soap bar", "detergent", "toothbrush", "toothpaste",
+  "deodorant", "perfume", "cologne", "lotion", "cream", "moisturizer", "sunscreen",
+  "lipstick", "makeup", "cosmetic", "mascara", "foundation", "powder",
+  // Medical / pharmacy
+  "medicine", "tablet", "capsule", "syrup", "injection", "bandage",
   // Misc
-  "earring", "necklace", "bracelet", "jewellery", "jewelry", "fertilizer", "paintbrush", "hammer", "drill", "screw",
+  "earring", "necklace", "ring", "bracelet", "jewellery", "jewelry",
+  "flower", "plant", "pot", "fertilizer", "seed",
+  "paint", "brush", "canvas",
+  "rope", "nail", "screw", "bolt", "tool", "hammer", "drill",
+  "lock", "key",
 ];
-
-/**
- * Words that appear inside real food names ("Table Butter", "Pot Biryani", "Onion Rings", "Tea Bag", "Seed Mix") but are
- * not a food when they are the WHOLE name. Only a name made of exactly one of these is refused by the quick check.
- */
-const NON_FOOD_WHEN_ALONE: string[] = ["table", "pot", "ring", "bag", "cap", "key", "top", "iron", "tablet", "rack", "paper", "game", "flower", "plant", "bed", "tape", "book", "file", "belt", "tie", "lock", "fan", "ac", "tv", "pc", "wire", "nail", "rope", "paint", "brush", "canvas", "coat", "glove", "hat", "dress", "suit", "pant", "pants", "shorts", "boot", "bra", "stamp", "glue", "folder", "powder", "cream", "foundation", "capsule", "syrup"];
 
 /** Minimum meaningful name length. */
 export const MIN_NAME_LENGTH = 2;
@@ -76,21 +80,14 @@ export function quickDenyCheck(name: string): FoodValidationResult | null {
       return { isFood: false, confidence: 0.95, reason: `"${name}" appears to be a non-food product.` };
     }
   }
-  // A name that is only one of the ambiguous words ("Table", "Pot", "Cream") is not a product; longer food names with them pass.
-  const alone = lower.replace(/[^a-z\s]/g, "").trim();
-  if (NON_FOOD_WHEN_ALONE.includes(alone)) {
-    return { isFood: false, confidence: 0.9, reason: `"${name}" appears to be a non-food product.` };
-  }
   // Names that are purely numeric / special characters
   if (/^[\d\s\-_.!@#$%^&*()+={}[\]|\\<>?/;:'"`,~]+$/.test(lower)) {
     return { isFood: false, confidence: 0.95, reason: "Name contains only numbers or special characters." };
   }
   // Obvious keyboard mash / gibberish: e.g. "asdf", "qwer", "zxcv", words >= 3 characters with 0 vowels
   const words = lower.split(/\s+/).filter(Boolean);
-  for (const rawWord of words) {
-    // Four letters or more with no vowel at all (not abbreviations such as BBQ, and not quantities such as "(500" or "ml)").
-    const word = rawWord.replace(/[^a-z]/gi, "");
-    if (word.length >= 4 && !/[aeiouy]/i.test(word)) {
+  for (const word of words) {
+    if (word.length >= 3 && !/[aeiouy]/i.test(word)) {
       return { isFood: false, confidence: 0.9, reason: `"${name}" does not appear to be a genuine product name.` };
     }
   }
@@ -145,7 +142,7 @@ export async function classifyFoodNameWithAI(
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: process.env.AI_CHAT_MODEL || process.env.URUV_CHAT_MODEL || "uruv-light",
+        model: process.env.AI_CHAT_MODEL || process.env.URUV_CHAT_MODEL || "uruv-chat",
         messages: [
           { role: "system", content: FOOD_CLASSIFY_SYSTEM },
           { role: "user", content: `Product name: "${name}"\nCategory on platform: "${category}"` },
@@ -176,10 +173,6 @@ export async function classifyFoodNameWithAI(
  * Full validation: deny-list first, then LLM if inconclusive.
  * Safe to call from API routes.
  */
-// Answers are remembered for a while so the same product name is never sent to the AI service twice.
-const verdictCache = new Map<string, { at: number; result: FoodValidationResult }>();
-const CACHE_MS = 6 * 60 * 60_000;
-
 export async function validateFoodName(
   name: string,
   category: string
@@ -187,14 +180,5 @@ export async function validateFoodName(
   const trimmed = name.trim();
   const quick = quickDenyCheck(trimmed);
   if (quick !== null) return quick; // deny-list matched (or empty name)
-  const key = `${trimmed.toLowerCase()}|${category.trim().toLowerCase()}`;
-  const hit = verdictCache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.result;
-  const result = await classifyFoodNameWithAI(trimmed, category);
-  // Only a real AI answer is remembered, never the "allowed by default" answer given when the AI service failed.
-  if (result.confidence !== 0.5 || !/default|unavailable|error|failed|unparseable/i.test(result.reason || "")) {
-    if (verdictCache.size > 2000) verdictCache.clear();
-    verdictCache.set(key, { at: Date.now(), result });
-  }
-  return result;
+  return classifyFoodNameWithAI(trimmed, category);
 }

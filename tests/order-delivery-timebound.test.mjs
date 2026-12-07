@@ -28,7 +28,7 @@ test("vendor order select dropdown disables delivery statuses for future orders"
 
 test("third-party delivery handover code verification blocks future delivery dates", async () => {
   const ui = await readFile(path.join(root, "components/sheplates-v3.tsx"), "utf8");
-  assert.match(ui, /async function verifyThirdPartyCode\(order: Order\) \{\s*if \(order\.date > todayISO\(\)\)/);
+  assert.match(ui, /async function verifyThirdPartyCode\(order: Order\) \{ if \(order\.date > todayISO\(\)\)/);
   assert.match(ui, /Handover verification is only allowed on or after the delivery date/);
 });
 

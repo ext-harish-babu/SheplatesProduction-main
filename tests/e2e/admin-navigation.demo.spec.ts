@@ -15,8 +15,12 @@ test("Super Admin can move between the overview and other pages without the scre
     if ((await toggle.isVisible().catch(() => false)) && !(await page.locator(".k-app.menu-open").count())) await toggle.click();
     await page.locator("aside.k-side nav").getByRole("button", { name }).click();
   };
-  for (const [page2, back] of [[/^Audit log/, /^Executive view/], [/^Reports/, /^Executive view/], [/^Vendor plans/, /^Executive view/]] as const) {
+  for (const [page2, back] of [[/^Audit log/, /^Executive view/], [/^Reports/, /^Executive view/], [/^Vendors and Plans/, /^Executive view/]] as const) {
     await open(page2);
+    if (page2.source === "^Vendors and Plans") {
+      await expect(page.locator("aside.k-side nav").getByRole("button", { name: /^Vendors$/ })).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "Vendors and Plans" })).toBeVisible();
+    }
     await open(back);
     await expect(page.locator(".k-app")).toBeVisible();
   }

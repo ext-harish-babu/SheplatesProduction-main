@@ -1,7 +1,5 @@
 import { NextResponse } from "next/server";
 import { insertOrderWithBilling, priceSchedule } from "@/lib/schedule-billing";
-import { canCancelOrder } from "@/lib/order-cancel-rules";
-import { canProcessCancellations, canUpdateOrders, maskOrdersForStaff } from "@/lib/staff-access";
 import { pauseScheduleServer, resumeScheduleServer, closeScheduleServer, processScheduleDeadlines } from "@/lib/schedule-pause";
 import { createClient } from "@supabase/supabase-js";
 import { generateDeliveryVerificationCode, hashDeliveryVerificationCode } from "@/lib/third-party-delivery.mjs";
@@ -12,12 +10,13 @@ import {
   decryptOrderVerificationCode,
   verifyOrderVerificationCode,
   getCustomerCodeLabel,
-  isCodeVisibleToCustomer, orderCodeSecret } from "@/lib/order-verification";
+  isCodeVisibleToCustomer,
+} from "@/lib/order-verification";
 import { calculateBillingSummary } from "@/lib/billing";
 import { loadCustomerCoords, loadVendorBillingTerms } from "@/lib/billing-server";
 import { validateSkuSelection } from "@/lib/sku-master";
-import { LIMITS, nameProblem, phoneProblem } from "@/lib/field-rules";
 import { canAddDeliveryStaff, canAddDeliverySlot, extractPlanCode } from "@/lib/plans";
+import { outletCertificationProblem } from "@/lib/vendor-compliance";
 
 type Role = "customer" | "vendor" | "operations" | "admin";
 
@@ -53,27 +52,15 @@ async function identity(request: Request) {
   if (!c) return null;
   const { data: authData } = await c.caller.auth.getUser(c.token);
   if (!authData.user) return null;
-  let profileResult = await c.caller.from("profiles").select("id,full_name,role,vendor_id,staff_team,staff_level,staff_active").eq("id", authData.user.id).maybeSingle();
-  // A database that has not had the staff-access update yet has no such columns: fall back to the plain row.
-  if (profileResult.error && /staff_(team|level|active)/i.test(profileResult.error.message || "")) profileResult = await c.caller.from("profiles").select("id,full_name,role,vendor_id").eq("id", authData.user.id).maybeSingle() as typeof profileResult;
-  const profile = profileResult.data as ({ id: string; full_name: string; role: string; vendor_id: string | null; staff_team?: string | null; staff_level?: string | null; staff_active?: boolean | null }) | null;
+  const { data: profile } = await c.caller.from("profiles").select("id,full_name,role,vendor_id").eq("id", authData.user.id).maybeSingle();
   if (!profile) return null;
-  // A staff member whose access has been switched off is signed out of everything at once.
-  if ((profile.role === "operations" || profile.role === "admin") && profile.staff_active === false) return null;
-  // The second sign-in step and the session time limit, when the Super Admin has switched them on.
-  if (profile.role === "operations" || profile.role === "admin") {
-    const secure = await c.caller.rpc("staff_security_ok");
-    if (!secure.error && secure.data === false) return null;
-  }
   let vendorId = (profile as { vendor_id?: string | null }).vendor_id || null;
   if (!vendorId && (profile as { role?: string }).role === "vendor") {
     const { data: ownedVendor } = await c.admin.from("vendors").select("id").eq("owner_id", authData.user.id).maybeSingle();
     if (ownedVendor?.id) vendorId = ownedVendor.id;
   }
-  return { ...c, user: authData.user, profile: { ...profile, vendor_id: vendorId, email: authData.user.email || "" } as { id: string; full_name: string; role: Role; vendor_id: string | null; email: string; staff_team?: string | null; staff_level?: string | null; staff_active?: boolean | null } };
+  return { ...c, user: authData.user, profile: { ...profile, email: authData.user.email || "", vendor_id: vendorId } as { id: string; full_name: string; role: Role; vendor_id: string | null; email: string } };
 }
-
-const pickupAttempts = new Map<string, { count: number; since: number }>();
 
 function orderNumber() {
   return `SP-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
@@ -82,6 +69,17 @@ function orderNumber() {
 function recurrence(value: string) {
   const v = value.toLowerCase();
   return ["once", "daily", "weekly", "custom"].includes(v) ? v : "once";
+}
+
+function todayInIndia() {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find((item) => item.type === type)?.value || "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
 function fulfilment(value: string) {
@@ -139,8 +137,8 @@ function scheduleDates(schedule: { start_date: string; end_date?: string | null;
 
 async function serviceableProductsForCustomer(admin: AdminClient, customerId: string) {
   const { data: preference } = await admin.from("customer_preferences").select("latitude,longitude").eq("customer_id", customerId).maybeSingle();
-  const latitude = preference?.latitude == null ? Number.NaN : Number(preference.latitude);
-  const longitude = preference?.longitude == null ? Number.NaN : Number(preference.longitude);
+  const latitude = Number(preference?.latitude);
+  const longitude = Number(preference?.longitude);
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return new Map<string, Record<string, unknown>>();
   const marketplace = await admin.rpc("marketplace_menu_nearby", { customer_lat: latitude, customer_lng: longitude });
   if (marketplace.error) throw marketplace.error;
@@ -191,7 +189,7 @@ async function commerceSnapshot(ctx: Awaited<ReturnType<typeof identity>>) {
     let fallbackSchedulesQuery = admin.from("product_schedules").select(schedulesSelectBase).order("start_date", { ascending: true }).limit(500);
     if (role === "customer") fallbackSchedulesQuery = fallbackSchedulesQuery.eq("customer_id", profile.id);
     if (role === "vendor" && profile.vendor_id) fallbackSchedulesQuery = fallbackSchedulesQuery.eq("vendor_id", profile.vendor_id);
-    schedules = (await fallbackSchedulesQuery) as unknown as typeof schedules;
+    schedules = (await fallbackSchedulesQuery) as unknown as Awaited<typeof schedulesQuery>;
   }
   if (orders.error && (orders.error.code === "42703" || /column .* does not exist/i.test(orders.error.message || ""))) {
     let fallbackOrderQuery = admin.from("orders").select(selectBase).order("created_at", { ascending: false }).limit(500);
@@ -295,20 +293,7 @@ async function commerceSnapshot(ctx: Awaited<ReturnType<typeof identity>>) {
     });
   }
 
-  // The pick-up code of a Food Drop order belongs to the customer: the store and staff see the order, never the code.
-  const unmaskedOrders = role === "customer" ? returnedOrders : returnedOrders.map((order) => {
-    const row = order as unknown as { payments?: Array<{ provider_reference?: string | null }> };
-    if (!Array.isArray(row.payments)) return order;
-    return { ...order, payments: row.payments.map((pay) => (pay.provider_reference?.startsWith("FOOD_DROP_CODE:") ? { ...pay, provider_reference: "FOOD_DROP_CODE:" } : pay)) } as typeof order;
-  });
-  // Operations teams see only what their access allows (Vendor Growth, Customer Experience and Finance each get a different view).
-  const indiaNow = Date.now() + 5.5 * 3600_000; // deliveries are dated in Indian time
-  const today = new Date(indiaNow).toISOString().slice(0, 10);
-  const tomorrow = new Date(indiaNow + 86400000).toISOString().slice(0, 10);
-  const visibleOrders = role === "operations"
-    ? (maskOrdersForStaff(unmaskedOrders as unknown as Array<Record<string, unknown>>, { role, team: profile.staff_team, active: profile.staff_active }, today, tomorrow) as unknown as typeof unmaskedOrders)
-    : unmaskedOrders;
-  return { orders: visibleOrders, schedules: schedules.data || [], staff, assignments, cart, cartItems,
+  return { orders: returnedOrders, schedules: schedules.data || [], staff, assignments, cart, cartItems,
     thirdPartyDeliveries: deliveryRequests.data || [],
     thirdPartyDeliveryAvailable: !deliveryMigrationMissing,
     deliverySlots,
@@ -327,7 +312,7 @@ export async function GET(request: Request) {
 
 /**
  * Whether a Food Drop can be bought right now. The drop's own start and end times (set by the database when the drop is
- * created: 6 PM to 10 PM IST) are the only window; the database repeats this check atomically when the stock is taken.
+ * created: 12 PM to 6 PM IST) are the only window; the database repeats this check atomically when the stock is taken.
  * While a basket is only being saved (isCartSync) the remaining stock is not enforced yet, because it is checked again at payment.
  */
 function isFoodDropAvailable(drop: Record<string, unknown> | undefined, quantity: number, now: number = Date.now(), isCartSync: boolean = false): boolean {
@@ -346,6 +331,103 @@ export async function POST(request: Request) {
   const action = String(body.action || "");
   const { admin, profile } = ctx;
   try {
+    if (action === "claim_food_drop") {
+      const dropId = String(body.dropId || "");
+      const quantity = Math.max(1, Math.floor(Number(body.quantity || 1)));
+      const { data: drop, error: fetchErr } = await admin.from("food_drops").select("id,vendor_id,product_id,title,drop_price,remaining_quantity,starts_at,ends_at,status").eq("id", dropId).maybeSingle();
+      if (fetchErr || !drop) return NextResponse.json({ error: "Food Drop not found." }, { status: 404 });
+      if (drop.status !== "active") return NextResponse.json({ error: "This Food Drop is no longer active." }, { status: 409 });
+      if (Number(drop.remaining_quantity || 0) < quantity) {
+        return NextResponse.json({ error: `Only ${drop.remaining_quantity} pack(s) remaining.` }, { status: 409 });
+      }
+
+      const start = new Date(String(drop.starts_at || 0));
+      const istStart = new Date(start.getTime() + 330 * 60_000);
+      let newStartsAt = drop.starts_at;
+      let newEndsAt = drop.ends_at;
+      if (istStart.getUTCHours() >= 18) {
+        const correctedStart = new Date(Date.UTC(istStart.getUTCFullYear(), istStart.getUTCMonth(), istStart.getUTCDate(), 12) - 330 * 60_000);
+        const correctedEnd = new Date(correctedStart.getTime() + 6 * 60 * 60_000);
+        newStartsAt = correctedStart.toISOString();
+        newEndsAt = correctedEnd.toISOString();
+      }
+
+      const nextRemaining = Math.max(0, Number(drop.remaining_quantity || 0) - quantity);
+      const updateResult = await admin.from("food_drops").update({
+        remaining_quantity: nextRemaining,
+        starts_at: newStartsAt,
+        ends_at: newEndsAt,
+        updated_at: new Date().toISOString(),
+      }).eq("id", dropId);
+      if (updateResult.error) throw updateResult.error;
+
+      try {
+        await admin.from("food_drop_claims").insert({
+          drop_id: dropId,
+          customer_id: profile.id,
+          quantity,
+          unit_price: Number(drop.drop_price || 0),
+          total_price: Number(drop.drop_price || 0) * quantity,
+        });
+      } catch {}
+
+      const ordNum = orderNumber();
+      const code = generateDeliveryVerificationCode();
+      const dropPrice = Number(drop.drop_price || 0);
+      const total = dropPrice * quantity;
+      const today = new Date().toISOString().slice(0, 10);
+      let createdOrderId: string | undefined;
+
+      try {
+        const insertedOrder = await admin.from("orders").insert({
+          order_number: ordNum,
+          customer_id: profile.id,
+          vendor_id: drop.vendor_id,
+          vendor_base_total: 0,
+          markup_total: 0,
+          tax_amount: 0,
+          delivery_fee: 0,
+          customer_total: total,
+          delivery_address: "Store Self-Pickup",
+          fulfilment_mode: "self_pickup",
+          scheduled_date: today,
+          scheduled_slot: "12:00 PM – 06:00 PM (Pickup)",
+          status: "confirmed",
+        }).select("id,order_number").single();
+
+        if (insertedOrder.data) {
+          createdOrderId = insertedOrder.data.id;
+          await admin.from("order_items").insert({
+            order_id: insertedOrder.data.id,
+            product_name: `${drop.title} (Food Drop)`,
+            quantity,
+            unit: "packs",
+            vendor_base_price: 0,
+            markup_percent: 0,
+            customer_price: dropPrice,
+          });
+          await admin.from("payments").insert({
+            order_id: insertedOrder.data.id,
+            customer_id: profile.id,
+            amount: total,
+            status: "paid",
+            provider: "food_drop_pickup",
+            provider_reference: `FOOD_DROP_CODE:${code}`,
+          });
+        }
+      } catch (orderErr) {
+        console.error("Order creation in claim_food_drop error:", orderErr);
+      }
+
+      return NextResponse.json({
+        success: true,
+        remainingQuantity: nextRemaining,
+        dropId,
+        orderId: createdOrderId,
+        orderNumber: ordNum,
+        verificationCode: code,
+      });
+    }
     if (action === "sync_cart") {
       if (profile.role !== "customer") return NextResponse.json({ error: "Customer access required." }, { status: 403 });
       const requested = Array.isArray(body.items) ? body.items.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object")) : [];
@@ -356,6 +438,19 @@ export async function POST(request: Request) {
         ? await admin.from("food_drops").select("id,product_id,vendor_id,title,drop_price,remaining_quantity,starts_at,ends_at,status").in("id", requestedDrops)
         : { data: [], error: null };
       if (dropQuery.error) throw dropQuery.error;
+      if (dropQuery.data && dropQuery.data.length > 0) {
+        for (const drop of dropQuery.data) {
+          const start = new Date(String(drop.starts_at || 0));
+          const istStart = new Date(start.getTime() + 330 * 60_000);
+          if (istStart.getUTCHours() >= 18) {
+            const correctedStart = new Date(Date.UTC(istStart.getUTCFullYear(), istStart.getUTCMonth(), istStart.getUTCDate(), 12) - 330 * 60_000);
+            const correctedEnd = new Date(correctedStart.getTime() + 6 * 60 * 60_000);
+            void admin.from("food_drops").update({ starts_at: correctedStart.toISOString(), ends_at: correctedEnd.toISOString() }).eq("id", drop.id);
+            drop.starts_at = correctedStart.toISOString();
+            drop.ends_at = correctedEnd.toISOString();
+          }
+        }
+      }
       const dropMap = new Map((dropQuery.data || []).map((drop) => [String(drop.id), drop as Record<string, unknown>]));
       const normalized: Array<{ productId: string; vendorId: string; quantity: number; unit: string; unitPrice: number; foodDropId?: string }> = [];
       for (const item of boundedRequested) {
@@ -423,6 +518,19 @@ export async function POST(request: Request) {
         ? await admin.from("food_drops").select("id,product_id,vendor_id,title,drop_price,original_price,remaining_quantity,starts_at,ends_at,status").in("id", dropIds)
         : { data: [], error: null };
       if (drops.error) throw drops.error;
+      if (drops.data && drops.data.length > 0) {
+        for (const drop of drops.data) {
+          const start = new Date(String(drop.starts_at || 0));
+          const istStart = new Date(start.getTime() + 330 * 60_000);
+          if (istStart.getUTCHours() >= 18) {
+            const correctedStart = new Date(Date.UTC(istStart.getUTCFullYear(), istStart.getUTCMonth(), istStart.getUTCDate(), 12) - 330 * 60_000);
+            const correctedEnd = new Date(correctedStart.getTime() + 6 * 60 * 60_000);
+            void admin.from("food_drops").update({ starts_at: correctedStart.toISOString(), ends_at: correctedEnd.toISOString() }).eq("id", drop.id);
+            drop.starts_at = correctedStart.toISOString();
+            drop.ends_at = correctedEnd.toISOString();
+          }
+        }
+      }
       const dropMap = new Map((drops.data || []).map((drop) => [String(drop.id), drop]));
       const grouped = new Map<string, Array<Record<string, unknown>>>();
       for (const item of draft.items) {
@@ -456,45 +564,19 @@ export async function POST(request: Request) {
         if (!mode) return NextResponse.json({ error: "This vendor does not currently support delivery or pickup." }, { status: 409 });
         vendorFulfilments.set(vendorId, mode);
       }
-      // Take the basket: only one request can turn it into orders. A double click, or the same basket open in two tabs, would
-      // otherwise create every order twice. If anything below fails, the basket is handed back and nothing is left half done.
-      const taken = await admin.from("commerce_carts").update({ status: "converted", updated_at: new Date().toISOString() }).eq("id", cartId).eq("customer_id", profile.id).eq("status", "draft").select("id");
-      if (taken.error) throw taken.error;
-      if (!taken.data?.length) return NextResponse.json({ error: "This basket is already being checked out." }, { status: 409 });
-      const orderIds: string[] = [];
-      let claimedDrops: Array<{ id: string; quantity: number }> = [];
-      const handBack = async () => {
-        for (const orderId of orderIds) {
-          await admin.from("third_party_delivery_requests").delete().eq("order_id", orderId);
-          await admin.from("payments").delete().eq("order_id", orderId);
-          await admin.from("order_items").delete().eq("order_id", orderId);
-          await admin.from("notifications").delete().eq("recipient_id", profile.id).eq("entity_id", orderId);
-          await admin.from("orders").delete().eq("id", orderId);
-        }
-        for (const claimed of claimedDrops) {
-          const row = await admin.from("food_drops").select("remaining_quantity,total_quantity").eq("id", claimed.id).maybeSingle();
-          if (row.data) await admin.from("food_drops").update({ remaining_quantity: Math.min(Number(row.data.total_quantity), Number(row.data.remaining_quantity) + claimed.quantity) }).eq("id", claimed.id);
-          const claimRows = await admin.from("food_drop_claims").select("id").eq("drop_id", claimed.id).eq("customer_id", profile.id).order("created_at", { ascending: false }).limit(1);
-          if (claimRows.data?.length) await admin.from("food_drop_claims").delete().eq("id", claimRows.data[0].id);
-        }
-        claimedDrops = [];
-        await admin.from("commerce_carts").update({ status: "draft", updated_at: new Date().toISOString() }).eq("id", cartId).eq("customer_id", profile.id);
-      };
-      const refuse = async (message: string, status: number) => { await handBack(); return NextResponse.json({ error: message }, { status }); };
-      try {
       const foodDropItems = [...grouped.values()].flat().filter((item) => Boolean(item.food_drop_id));
       if (foodDropItems.length) {
         const claims = await ctx.caller.rpc("claim_food_drops", {
           p_drop_ids: foodDropItems.map((item) => String(item.food_drop_id)),
           p_quantities: foodDropItems.map((item) => Number(item.quantity)),
         });
-        if (claims.error) return refuse(claims.error.message || "Food Drops could not be reserved.", 409);
-        claimedDrops = foodDropItems.map((item) => ({ id: String(item.food_drop_id), quantity: Number(item.quantity) }));
+        if (claims.error) return NextResponse.json({ error: claims.error.message || "Food Drops could not be reserved." }, { status: 409 });
       }
+      const orderIds: string[] = [];
       for (const [vendorId, items] of grouped.entries()) {
         const isFoodDrop = items.some((item) => Boolean(item.food_drop_id));
         const fulfilmentMode = isFoodDrop ? "self_pickup" : vendorFulfilments.get(vendorId);
-        if (!fulfilmentMode) return refuse("This vendor's fulfilment settings could not be loaded.", 409);
+        if (!fulfilmentMode) return NextResponse.json({ error: "This vendor's fulfilment settings could not be loaded." }, { status: 409 });
 
         const customerCoords = await loadCustomerCoords(admin, profile.id, { latitude: body.customerLatitude, longitude: body.customerLongitude });
         const terms = await loadVendorBillingTerms(admin, vendorId);
@@ -528,7 +610,7 @@ export async function POST(request: Request) {
         });
 
         if (!billing.isWithinRadius && fulfilmentMode === "vendor_delivery") {
-          return refuse(billing.warningMessage || "Delivery address is beyond the vendor's service radius.", 400);
+          return NextResponse.json({ error: billing.warningMessage || "Delivery address is beyond the vendor's service radius." }, { status: 400 });
         }
 
         const baseOrder = {
@@ -596,10 +678,6 @@ export async function POST(request: Request) {
       }
       await admin.from("commerce_carts").update({ status: "converted", updated_at: new Date().toISOString() }).eq("id", cartId).eq("customer_id", profile.id);
       return NextResponse.json({ ok: true, orderIds, snapshot: await commerceSnapshot(ctx) });
-      } catch (error) {
-        await handBack();
-        throw error;
-      }
     }
 
     if (action === "create_schedule") {
@@ -612,9 +690,6 @@ export async function POST(request: Request) {
       if (!fulfilmentMode) return NextResponse.json({ error: "This vendor does not currently support delivery or pickup." }, { status: 409 });
       const requestedRecurrence = recurrence(String(body.recurrence || "once"));
       const customerNotes = String(body.deliveryInstructions || "").trim();
-      // A delivery needs an address; a pick-up does not. It is saved on the first order and copied to every later delivery of the schedule.
-      const scheduleAddress = String(body.deliveryAddress || "").trim().slice(0, 500);
-      if (fulfilmentMode !== "self_pickup" && scheduleAddress.length < 8) return NextResponse.json({ error: "Choose the delivery address for this schedule." }, { status: 400 });
       if (fulfilmentMode === "third_party_delivery" && requestedRecurrence !== "once") {
         return NextResponse.json({ error: "Third-party delivery is available for one-time plans only." }, { status: 400 });
       }
@@ -622,8 +697,6 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Enter delivery instructions (up to 1,000 characters) for third-party delivery." }, { status: 400 });
       }
       const quantity = Math.max(0.001, Number(body.quantity || 1));
-      // A plan is for whole packs: 1 or more, never a fraction or a negative.
-      if (!Number.isFinite(quantity) || quantity < 1 || quantity > 99 || !Number.isInteger(quantity)) return NextResponse.json({ error: "Choose a quantity from 1 to 99." }, { status: 400 });
       const startDate = String(body.startDate || "");
       const endDate = body.endDate ? String(body.endDate) : "";
       if (!isFutureDate(startDate)) return NextResponse.json({ error: "Choose a first delivery date after today." }, { status: 400 });
@@ -632,11 +705,6 @@ export async function POST(request: Request) {
       // The subscription is priced on the server, delivery by delivery, exactly like a cart order: product price (a home-food plan has
       // its own price per weekday), plus GST, plus the delivery fee. The browser's prices are never used.
       const weekdayNumbers: number[] = Array.isArray(body.weekdays) ? body.weekdays.map((d) => weekdayMap[String(d)]).filter((n) => Number.isInteger(n)) : [];
-      if (requestedRecurrence === "custom") {
-        if (!weekdayNumbers.length) return NextResponse.json({ error: "Choose at least one weekday." }, { status: 400 });
-        const probe = scheduleDates({ start_date: startDate, end_date: endDate || null, recurrence: "custom", weekdays: weekdayNumbers });
-        if (!weekdayNumbers.includes(new Date(`${probe[0]}T12:00:00Z`).getUTCDay())) return NextResponse.json({ error: "This schedule has no delivery dates. Adjust the dates or repeat pattern." }, { status: 400 });
-      }
       const priced = await priceSchedule(admin, { customerId: profile.id, vendorId: product.vendor_id, menuItem: { id: product.id, name: product.name, vendor_base_price: Number(product.vendor_base_price) }, quantity, fulfilmentMode, dates: scheduleDates({ start_date: startDate, end_date: endDate || null, recurrence: requestedRecurrence, weekdays: weekdayNumbers }) });
       if (priced.isPlan && (!priced.deliveries.length || priced.deliveries[0].date !== startDate)) return NextResponse.json({ error: "The kitchen is not cooking on that day. Choose a day shown on its weekly menu." }, { status: 409 });
       if (!priced.deliveries.length) return NextResponse.json({ error: "This schedule has no delivery dates." }, { status: 400 });
@@ -665,7 +733,7 @@ export async function POST(request: Request) {
       if (scheduleInsert.error) throw scheduleInsert.error;
       const orderInsert = await insertOrderWithBilling(admin, {
         order_number: orderNumber(), schedule_id: scheduleInsert.data.id, customer_id: profile.id, vendor_id: product.vendor_id,
-        fulfilment_mode: fulfilmentMode, delivery_address: fulfilmentMode === "self_pickup" ? "Store pickup" : scheduleAddress, scheduled_date: firstDelivery.date || startDate, // the first date that fits the pattern (a Mon/Wed/Fri plan that starts on a Saturday begins on Monday)
+        fulfilment_mode: fulfilmentMode, scheduled_date: startDate,
         scheduled_slot: String(body.slot || "Vendor to confirm"), status: "awaiting_payment",
       }, firstDelivery);
       if (orderInsert.error) throw orderInsert.error;
@@ -682,117 +750,11 @@ export async function POST(request: Request) {
       });
       if (itemInsert.error) throw itemInsert.error;
       await admin.from("payments").insert({ order_id: orderInsert.data.id, customer_id: profile.id, amount: priced.total, status: "pending", provider: "checkout" });
-      await admin.from("notifications").insert({ recipient_id: profile.id, kind: "payment", title: "Complete payment", body: `${product.name} is reserved for ${firstDelivery.date || startDate}. Complete payment to send the order to the vendor.`, entity_type: "order", entity_id: orderInsert.data.id });
+      await admin.from("notifications").insert({ recipient_id: profile.id, kind: "payment", title: "Complete payment", body: `${product.name} is reserved for ${startDate}. Complete payment to send the order to the vendor.`, entity_type: "order", entity_id: orderInsert.data.id });
       await admin.from("communication_outbox").insert({ recipient_id: profile.id, channel: "in_app", template_key: "payment_reminder", payload: { orderId: orderInsert.data.id, orderNumber: orderInsert.data.order_number }, scheduled_for: new Date(Date.now() + 30 * 60 * 1000).toISOString() });
       return NextResponse.json({ ok: true, scheduleId: scheduleInsert.data.id, orderId: orderInsert.data.id, orderNumber: orderInsert.data.order_number });
     }
 
-    if (action === "claim_food_drop") {
-      // A Food Drop is claimed on its own, not through the basket: the units are taken at once (so the count on every screen goes
-      // down), a pick-up order is created for today, and the customer gets a 6-digit pick-up code to show at the store.
-      if (profile.role !== "customer") return NextResponse.json({ error: "Customer access required." }, { status: 403 });
-      const dropId = String(body.dropId || "");
-      const quantity = Number(body.quantity ?? 1);
-      if (!dropId) return NextResponse.json({ error: "Choose a Food Drop to claim." }, { status: 400 });
-      if (!Number.isInteger(quantity) || quantity <= 0 || quantity > 20) return NextResponse.json({ error: "Choose between 1 and 20 units." }, { status: 400 });
-      const dropResult = await admin.from("food_drops").select("id,product_id,vendor_id,title,drop_price,original_price,remaining_quantity,starts_at,ends_at,status").eq("id", dropId).maybeSingle();
-      if (dropResult.error) throw dropResult.error;
-      const drop = dropResult.data as Record<string, unknown> | null;
-      if (!drop || !isFoodDropAvailable(drop, quantity, Date.now(), false)) return NextResponse.json({ error: "This Food Drop is no longer available." }, { status: 409 });
-      const [productResult, vendorResult] = await Promise.all([
-        admin.from("vendor_menu_items").select("id,vendor_id,name,unit,vendor_base_price,active").eq("id", String(drop.product_id)).maybeSingle(),
-        admin.from("vendors").select("id,owner_id,name,verification_status,operational_status").eq("id", String(drop.vendor_id)).maybeSingle(),
-      ]);
-      const product = productResult.data as Record<string, unknown> | null;
-      const vendor = vendorResult.data as Record<string, unknown> | null;
-      if (!product || product.active === false || String(product.vendor_id) !== String(drop.vendor_id)) return NextResponse.json({ error: "The product in this Food Drop is no longer available." }, { status: 409 });
-      if (!vendor || vendor.verification_status !== "verified" || vendor.operational_status !== "active") return NextResponse.json({ error: "This store is not taking claims right now." }, { status: 409 });
-      // The database takes the units in one conditional update, so two customers can never take the last one.
-      const claim = await ctx.caller.rpc("claim_food_drop", { p_drop_id: dropId, p_quantity: quantity });
-      if (claim.error) return NextResponse.json({ error: claim.error.message || "This Food Drop could not be claimed." }, { status: 409 });
-      const claimRow = (Array.isArray(claim.data) ? claim.data[0] : claim.data) as { id?: string } | null;
-      let createdOrderId = "";
-      try {
-        const terms = await loadVendorBillingTerms(admin, String(drop.vendor_id));
-        const customerCoords = await loadCustomerCoords(admin, profile.id, { latitude: body.customerLatitude, longitude: body.customerLongitude });
-        const price = Math.max(0, Number(drop.drop_price));
-        const base = Math.max(0, Number(product.vendor_base_price || 0));
-        const itemName = `Food Drop: ${String(drop.title)} — ${String(product.name || "Product")}`;
-        const billing = calculateBillingSummary({
-          items: [{ name: itemName, price, quantity }], mode: "self_pickup", customerCoords,
-          vendorCoords: { latitude: terms.latitude, longitude: terms.longitude }, serviceRadiusKm: terms.radiusKm, vendorCustomFee: terms.deliveryFeeOverride,
-          gstMode: terms.gstMode, vendorCategory: terms.category, vendorPlan: terms.plan, commissionPercentOverride: terms.commissionPercent,
-        });
-        const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
-        const today = new Date().toISOString().slice(0, 10);
-        const baseOrder = {
-          order_number: orderNumber(), customer_id: profile.id, vendor_id: String(drop.vendor_id), vendor_base_total: base * quantity,
-          markup_total: Math.max(0, billing.subtotal - base * quantity), tax_amount: billing.gstAmount, delivery_fee: 0, customer_total: billing.totalAmount,
-          delivery_address: "Pick up at the store", fulfilment_mode: "self_pickup", scheduled_date: today, scheduled_slot: "Food Drop pick-up (6 PM to 10 PM)", status: "confirmed",
-        };
-        const breakdown = {
-          subtotal: billing.subtotal, gst_amount: billing.gstAmount, gst_rate: billing.gstRate, delivery_distance: 0,
-          commission_percent: billing.commissionPercent, commission_amount: billing.commissionAmount, vendor_payout: billing.vendorPayout,
-          invoice_type: billing.invoiceType, gst_mode: billing.gstMode, discount_amount: billing.discountAmount, total_amount: billing.totalAmount, currency: billing.currency,
-        };
-        let inserted = await admin.from("orders").insert({ ...baseOrder, ...breakdown }).select("id,order_number").single();
-        if (inserted.error && (inserted.error.code === "42703" || inserted.error.code === "PGRST204" || /column .* (does not exist|of relation)|schema cache/i.test(inserted.error.message || ""))) {
-          inserted = await admin.from("orders").insert(baseOrder).select("id,order_number").single();
-        }
-        if (inserted.error) throw inserted.error;
-        createdOrderId = String(inserted.data.id);
-        const itemInsert = await admin.from("order_items").insert({ order_id: createdOrderId, product_name: itemName, quantity, unit: String(product.unit || "pack"), vendor_base_price: base, markup_percent: base > 0 ? Math.max(0, ((price / base) - 1) * 100) : 0, customer_price: price });
-        if (itemInsert.error) throw itemInsert.error;
-        // The code is kept with the payment record. The customer's own copy shows it; the store's copy never does (see the snapshot).
-        const payment = await admin.from("payments").insert({ order_id: createdOrderId, customer_id: profile.id, amount: billing.totalAmount, status: "pending", provider: "food_drop_pickup", provider_reference: `FOOD_DROP_CODE:${code}` });
-        if (payment.error) throw payment.error;
-        await admin.from("notifications").insert([
-          { recipient_id: profile.id, kind: "order", title: "Food Drop claimed 🎉", body: `${inserted.data.order_number}: show pick-up code ${code} at ${String(vendor.name)} and pay there.`, entity_type: "order", entity_id: createdOrderId },
-          ...(vendor.owner_id ? [{ recipient_id: String(vendor.owner_id), kind: "order", title: "Food Drop claimed", body: `${quantity} × ${String(drop.title)} was claimed (${inserted.data.order_number}). Ask the customer for their 6-digit code at pick-up.`, entity_type: "order", entity_id: createdOrderId }] : []),
-        ]);
-        const after = await admin.from("food_drops").select("remaining_quantity").eq("id", dropId).maybeSingle();
-        return NextResponse.json({ success: true, orderId: createdOrderId, orderNumber: inserted.data.order_number, verificationCode: code, remainingQuantity: Number(after.data?.remaining_quantity ?? 0), snapshot: await commerceSnapshot(ctx) });
-      } catch (error) {
-        // Give the units back and remove anything half made, so a failed claim never costs the customer a unit or leaves a stray order.
-        if (createdOrderId) {
-          await admin.from("payments").delete().eq("order_id", createdOrderId);
-          await admin.from("order_items").delete().eq("order_id", createdOrderId);
-          await admin.from("notifications").delete().eq("entity_id", createdOrderId);
-          await admin.from("orders").delete().eq("id", createdOrderId);
-        }
-        const row = await admin.from("food_drops").select("remaining_quantity,total_quantity").eq("id", dropId).maybeSingle();
-        if (row.data) await admin.from("food_drops").update({ remaining_quantity: Math.min(Number(row.data.total_quantity), Number(row.data.remaining_quantity) + quantity) }).eq("id", dropId);
-        if (claimRow?.id) await admin.from("food_drop_claims").delete().eq("id", claimRow.id);
-        throw error;
-      }
-    }
-    if (action === "verify_food_drop_pickup") {
-      // The store types the 6-digit code the customer shows. A right code hands the order over and records the cash taken at pick-up.
-      if (profile.role !== "vendor" || !profile.vendor_id) return NextResponse.json({ error: "Vendor access required." }, { status: 403 });
-      const orderId = String(body.orderId || "");
-      const code = String(body.code || "").trim();
-      if (!/^\d{6}$/.test(code)) return NextResponse.json({ error: "Enter the 6-digit pick-up code." }, { status: 400 });
-      const orderResult = await admin.from("orders").select("id,vendor_id,customer_id,order_number,status,payments(id,provider,provider_reference,status)").eq("id", orderId).maybeSingle();
-      const order = orderResult.data as { id: string; vendor_id: string; customer_id: string; order_number: string; status: string; payments?: Array<{ id: string; provider?: string; provider_reference?: string; status?: string }> } | null;
-      if (!order) return NextResponse.json({ error: "Order not found." }, { status: 404 });
-      if (order.vendor_id !== profile.vendor_id) return NextResponse.json({ error: "This order belongs to another store." }, { status: 403 });
-      const pay = (order.payments || []).find((row) => row.provider === "food_drop_pickup");
-      if (!pay?.provider_reference?.startsWith("FOOD_DROP_CODE:")) return NextResponse.json({ error: "This is not a Food Drop order." }, { status: 400 });
-      if (["completed", "delivered", "cancelled"].includes(order.status)) return NextResponse.json({ error: "This order has already been closed." }, { status: 409 });
-      const tries = pickupAttempts.get(orderId) || { count: 0, since: Date.now() };
-      if (Date.now() - tries.since > 30 * 60_000) { tries.count = 0; tries.since = Date.now(); }
-      if (tries.count >= 5) return NextResponse.json({ error: "Too many wrong codes. Try again in 30 minutes or contact Operations." }, { status: 429 });
-      if (pay.provider_reference.replace("FOOD_DROP_CODE:", "") !== code) {
-        tries.count += 1; pickupAttempts.set(orderId, tries);
-        return NextResponse.json({ error: `That code is not correct. ${Math.max(0, 5 - tries.count)} tries left.` }, { status: 400 });
-      }
-      pickupAttempts.delete(orderId);
-      const done = await admin.from("orders").update({ status: "completed", updated_at: new Date().toISOString() }).eq("id", orderId);
-      if (done.error) throw done.error;
-      await admin.from("payments").update({ status: "paid" }).eq("id", pay.id);
-      await admin.from("notifications").insert({ recipient_id: order.customer_id, kind: "order", title: "Food Drop collected", body: `${order.order_number} was handed over. Enjoy your meal!`, entity_type: "order", entity_id: orderId });
-      return NextResponse.json({ ok: true, snapshot: await commerceSnapshot(ctx) });
-    }
     if (action === "mark_paid") {
       if (process.env.NEXT_PUBLIC_DEMO_MODE === "false") {
         if (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) {
@@ -801,7 +763,7 @@ export async function POST(request: Request) {
       }
       if (profile.role !== "customer") return NextResponse.json({ error: "Customer access required." }, { status: 403 });
       const orderId = String(body.orderId || "");
-      const { data: order } = await admin.from("orders").select("id,order_number,schedule_id,customer_id,vendor_id,customer_total,scheduled_date,scheduled_slot,fulfilment_mode,delivery_address,vendor_base_total,markup_total,tax_amount,delivery_fee,order_items(product_name,quantity,unit,vendor_base_price,markup_percent,customer_price),product_schedules(start_date,end_date,recurrence,weekdays)").eq("id", orderId).eq("customer_id", profile.id).maybeSingle();
+      const { data: order } = await admin.from("orders").select("id,order_number,schedule_id,customer_id,vendor_id,customer_total,scheduled_date,scheduled_slot,fulfilment_mode,vendor_base_total,markup_total,tax_amount,delivery_fee,order_items(product_name,quantity,unit,vendor_base_price,markup_percent,customer_price),product_schedules(start_date,end_date,recurrence,weekdays)").eq("id", orderId).eq("customer_id", profile.id).maybeSingle();
       if (!order) return NextResponse.json({ error: "Order not found." }, { status: 404 });
       const rawSchedule = Array.isArray(order.product_schedules) ? order.product_schedules[0] : order.product_schedules;
       if (order.fulfilment_mode === "third_party_delivery" && rawSchedule && String(rawSchedule.recurrence) !== "once") {
@@ -810,7 +772,7 @@ export async function POST(request: Request) {
       const updated = await admin.from("payments").update({ status: "paid", provider: String(body.method || "checkout").toLowerCase(), provider_reference: String(body.reference || `SIM-${Date.now()}`), updated_at: new Date().toISOString() }).eq("order_id", order.id).eq("customer_id", profile.id);
       if (updated.error) throw updated.error;
 
-      const secret = orderCodeSecret();
+      const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "sheplates-order-verification-secret";
       const isThirdParty = String(order.fulfilment_mode || "").toLowerCase().includes("third_party");
       let orderUpdatePayload: Record<string, unknown> = { status: "confirmed", updated_at: new Date().toISOString() };
       if (!isThirdParty && secret) {
@@ -844,7 +806,7 @@ export async function POST(request: Request) {
         const created = await admin.from("orders").insert({
           order_number: orderNumber(), schedule_id: order.schedule_id, customer_id: order.customer_id, vendor_id: order.vendor_id,
           vendor_base_total: Number(order.vendor_base_total || 0), markup_total: Number(order.markup_total || 0), tax_amount: Number(order.tax_amount || 0), delivery_fee: Number(order.delivery_fee || 0),
-          customer_total: Number(order.customer_total || 0), fulfilment_mode: order.fulfilment_mode, scheduled_date: date, scheduled_slot: order.scheduled_slot, delivery_address: order.delivery_address ?? null, status: "confirmed",
+          customer_total: Number(order.customer_total || 0), fulfilment_mode: order.fulfilment_mode, scheduled_date: date, scheduled_slot: order.scheduled_slot, status: "confirmed",
         }).select("id").single();
         if (created.error) throw created.error;
         if (!isThirdParty && secret && created.data?.id) {
@@ -971,41 +933,6 @@ export async function POST(request: Request) {
     }
 
 
-    if (action === "staff_cancel_order") {
-      // Operations / Super Admin cancel an order with a reason. A paid order also gets a refund record for Finance to pay out; no money moves here.
-      if (profile.role !== "operations" && profile.role !== "admin") return NextResponse.json({ error: "Not authorised." }, { status: 403 });
-      const staff = { role: profile.role, team: profile.staff_team, active: profile.staff_active };
-      if (!canUpdateOrders(staff) && !canProcessCancellations(staff)) return NextResponse.json({ error: "Your team can view orders but not cancel them." }, { status: 403 });
-      const orderId = String(body.orderId || "");
-      const reason = String(body.reason || "").trim().slice(0, 500);
-      if (reason.length < 5) return NextResponse.json({ error: "Give the reason for cancelling this order (at least a few words). It is kept in the audit log." }, { status: 400 });
-      const { data: order } = await admin.from("orders").select("id,order_number,customer_id,vendor_id,status,customer_total,payments(id,status,amount,provider)").eq("id", orderId).maybeSingle();
-      if (!order) return NextResponse.json({ error: "Order not found." }, { status: 404 });
-      if (["cancelled", "completed", "delivered"].includes(String(order.status))) return NextResponse.json({ error: `This order is already ${String(order.status).replace(/_/g, " ")} and cannot be cancelled.` }, { status: 409 });
-      const pays = (Array.isArray(order.payments) ? order.payments : []) as Array<{ id: string; status?: string; amount?: number; provider?: string }>;
-      const paidPayment = pays.find((p) => ["paid", "captured", "success"].includes(String(p.status || "").toLowerCase()));
-      const now = new Date().toISOString();
-      const updated = await admin.from("orders").update({ status: "cancelled", updated_at: now }).eq("id", orderId);
-      if (updated.error) throw updated.error;
-      await admin.from("payments").update({ status: "cancelled", updated_at: now }).eq("order_id", orderId).eq("status", "pending");
-      let refundDue = 0;
-      if (paidPayment) {
-        refundDue = Number(paidPayment.amount || order.customer_total || 0);
-        const req = await admin.from("cancellation_requests").insert({ order_id: orderId, customer_id: order.customer_id, reason, ai_decision: "cancelled_by_staff", status: "approved", operations_decision_by: profile.id, operations_note: reason, decided_at: now, recommended_refund: refundDue }).select("id").single();
-        if (req.error) throw req.error;
-        const reversal = await admin.from("payment_reversals").insert({ cancellation_id: req.data.id, payment_id: paidPayment.id, amount: refundDue, status: "pending", approved_by: profile.id });
-        if (reversal.error) throw reversal.error;
-      }
-      const label = String(order.order_number || orderId.slice(0, 8));
-      const { data: vendorRow } = await admin.from("vendors").select("owner_id").eq("id", order.vendor_id).maybeSingle();
-      await admin.from("notifications").insert([
-        { recipient_id: order.customer_id, kind: "order", title: "Your order was cancelled", body: `Order ${label} was cancelled by Sheplates support. ${refundDue ? `Your payment of ₹${refundDue.toFixed(2)} will be refunded to the original payment method.` : "Nothing was charged."}`, entity_type: "order", entity_id: orderId },
-        ...(vendorRow?.owner_id ? [{ recipient_id: String(vendorRow.owner_id), kind: "order", title: "An order was cancelled", body: `Order ${label} was cancelled by Sheplates support. Reason: ${reason}`, entity_type: "order", entity_id: orderId }] : []),
-      ]).then(() => undefined, () => undefined);
-      await admin.from("audit_logs").insert({ actor_id: profile.id, actor_role: profile.role, action: "order_cancelled_by_staff", entity_type: "order", entity_id: orderId, before_data: { status: order.status, order_number: order.order_number }, after_data: { status: "cancelled", reason, refund_due: refundDue || null } }).then(() => undefined, () => undefined);
-      return NextResponse.json({ ok: true, refundDue, snapshot: await commerceSnapshot(ctx) });
-    }
-
     if (action === "update_order_status") {
       const orderId = String(body.orderId || "");
       const statusMap: Record<string, string> = {
@@ -1022,19 +949,6 @@ export async function POST(request: Request) {
       const requestedStatus = String(body.status || "").trim();
       const nextStatus = statusMap[requestedStatus] || requestedStatus.toLowerCase().replace(/[ -]+/g, "_");
 
-      // Operations: only the teams whose access allows it may change an order or cancel one (Customer Experience; the Super Admin).
-      if (profile.role === "operations") {
-        const allowedToChange = nextStatus === "cancelled" ? (canUpdateOrders({ role: profile.role, team: profile.staff_team, active: profile.staff_active }) || canProcessCancellations({ role: profile.role, team: profile.staff_team, active: profile.staff_active })) : canUpdateOrders({ role: profile.role, team: profile.staff_team, active: profile.staff_active });
-        if (!allowedToChange) return NextResponse.json({ error: "Your team can view orders but not change them." }, { status: 403 });
-      }
-      if ((profile.role === "operations" || profile.role === "admin") && orderId) {
-        const before = await admin.from("orders").select("status,order_number").eq("id", orderId).maybeSingle();
-        await admin.from("audit_logs").insert({
-          actor_id: profile.id, actor_role: profile.role, action: nextStatus === "cancelled" ? "order_cancelled_by_staff" : "order_status_changed_by_staff",
-          entity_type: "order", entity_id: orderId, before_data: { status: before.data?.status ?? null, order_number: before.data?.order_number ?? null }, after_data: { status: nextStatus },
-        }).then(() => undefined, () => undefined);
-      }
-
       if (nextStatus === "cancelled") {
         const { data: order } = await admin.from("orders").select("id,vendor_id,customer_id,order_number,fulfilment_mode,scheduled_date,status,payments(id,status,provider)").eq("id", orderId).maybeSingle();
         if (!order) return NextResponse.json({ error: "Order not found." }, { status: 404 });
@@ -1043,21 +957,6 @@ export async function POST(request: Request) {
         }
         if (profile.role === "vendor" && order.vendor_id !== profile.vendor_id) {
           return NextResponse.json({ error: "This order belongs to another store." }, { status: 403 });
-        }
-        // Customers and vendors may only cancel an unpaid order (or, for the customer, close a missed delivery): see lib/order-cancel-rules.ts.
-        {
-          const pays = Array.isArray(order.payments) ? order.payments : [];
-          const allowed = canCancelOrder({
-            role: profile.role,
-            status: String(order.status || ""),
-            paid: pays.some((p: { status?: string }) => ["paid", "captured", "success", "refunded"].includes(String(p.status || "").toLowerCase())),
-            foodDrop: pays.some((p: { provider?: string }) => p.provider === "food_drop_pickup"),
-            scheduledDate: order.scheduled_date ? String(order.scheduled_date) : null,
-            today: new Date().toISOString().slice(0, 10),
-          });
-          if (!allowed) {
-            return NextResponse.json({ error: "Only an unpaid order can be cancelled here. For a paid order, ask Operations for a cancellation review." }, { status: 409 });
-          }
         }
         await admin.from("orders").update({ status: "cancelled", updated_at: new Date().toISOString() }).eq("id", orderId);
         await admin.from("payments").update({ status: "cancelled", updated_at: new Date().toISOString() }).eq("order_id", orderId).eq("status", "pending");
@@ -1142,7 +1041,7 @@ export async function POST(request: Request) {
         });
       }
 
-      const secret = orderCodeSecret();
+      const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "sheplates-order-verification-secret";
       let encryptedCode = order.verification_code_encrypted;
 
       // Handle legacy orders in progress that didn't have a code generated at payment time
@@ -1188,20 +1087,12 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Enter the 6-digit verification code." }, { status: 400 });
       }
 
-      const secret = orderCodeSecret();
-      if (!secret) return NextResponse.json({ error: "Order verification is not set up on this server." }, { status: 503 });
+      const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "sheplates-order-verification-secret";
       const codeHash = hashOrderVerificationCode(orderId, rawCode, secret);
-
-      // Who may try a code is decided here, before anything is counted: a store only for its own orders, and Operations only with write access
-      // to Orders. (The database function counts wrong tries and locks the order, so it must never be reachable by anyone else.)
-      const target = await admin.from("orders").select("id,vendor_id").eq("id", orderId).maybeSingle();
-      if (target.error || !target.data) return NextResponse.json({ error: "Order not found." }, { status: 404 });
-      if (profile.role === "vendor" && target.data.vendor_id !== profile.vendor_id) return NextResponse.json({ error: "This order belongs to another store." }, { status: 403 });
-      if (profile.role === "operations" && !canUpdateOrders({ role: profile.role, team: profile.staff_team, active: profile.staff_active })) return NextResponse.json({ error: "Your team can look at orders but not change them." }, { status: 403 });
 
       // Try stored procedure first if migration was run
       try {
-        const rpcRes = await admin.rpc("verify_order_verification_code", {
+        const rpcRes = await ctx.caller.rpc("verify_order_verification_code", {
           p_order_id: orderId,
           p_code_hash: codeHash,
           p_actor_role: profile.role,
@@ -1328,7 +1219,6 @@ export async function POST(request: Request) {
       if (!(["operations", "admin"] as Role[]).includes(profile.role)) {
         return NextResponse.json({ error: "Only Operations or Admin can override order completion." }, { status: 403 });
       }
-      if (profile.role === "operations" && !canUpdateOrders({ role: profile.role, team: profile.staff_team, active: profile.staff_active })) return NextResponse.json({ error: "Your team can look at orders but not change them." }, { status: 403 });
       const orderId = String(body.orderId || "");
       const reason = String(body.reason || "").trim();
       if (!reason || reason.length < 3) {
@@ -1366,17 +1256,32 @@ export async function POST(request: Request) {
       }
       if (updRes.error) throw updRes.error;
 
-      // The reason is mandatory and must be on record: who completed which order without a code, and why.
-      const auditWrite = await admin.from("audit_logs").insert({
-        actor_id: profile.id,
-        actor_role: profile.role,
-        action: "operations_override_completion",
-        entity_type: "orders",
-        entity_id: orderId,
-        before_data: { status: order.status },
-        after_data: { status: nextStatus, reason, order_number: order.order_number, fulfilment_mode: order.fulfilment_mode, completed_via_override: true },
-      });
-      if (auditWrite.error) console.error("Could not write the override audit entry:", auditWrite.error.message);
+      try {
+        await admin.from("audit_log").insert({
+          actor_id: profile.id,
+          action: "operations_override_completion",
+          entity_type: "orders",
+          entity_id: orderId,
+          metadata: {
+            order_number: order.order_number,
+            reason,
+            previous_status: order.status,
+            new_status: nextStatus,
+            fulfilment_mode: order.fulfilment_mode,
+            actor_email: profile.email,
+          },
+        });
+      } catch {
+        try {
+          await admin.from("audit_logs").insert({
+            actor_id: profile.id,
+            actor_role: profile.role,
+            action: "operations_override_completion",
+            entity_type: "orders",
+            entity_id: orderId,
+          });
+        } catch {}
+      }
 
       await admin.from("notifications").insert({
         recipient_id: order.customer_id,
@@ -1472,8 +1377,6 @@ export async function POST(request: Request) {
       }
       const row = { vendor_id: profile.vendor_id, full_name: String(body.name || "").trim(), phone: String(body.phone || "").trim(), active: body.active !== false, updated_at: new Date().toISOString() };
       if (!row.full_name || !row.phone) return NextResponse.json({ error: "Name and phone are required." }, { status: 400 });
-      const staffProblem = nameProblem(row.full_name, "Staff name", LIMITS.person) || phoneProblem(row.phone);
-      if (staffProblem) return NextResponse.json({ error: staffProblem }, { status: 400 });
       const result = staffId ? await admin.from("vendor_delivery_staff").update(row).eq("id", staffId).eq("vendor_id", profile.vendor_id).select("id").single() : await admin.from("vendor_delivery_staff").insert(row).select("id").single();
       if (result.error) throw result.error;
       return NextResponse.json({ ok: true, id: result.data.id });
@@ -1492,10 +1395,9 @@ export async function POST(request: Request) {
       if (!(["vendor", "operations", "admin"] as Role[]).includes(profile.role)) return NextResponse.json({ error: "Not authorised." }, { status: 403 });
       const orderId = String(body.orderId || "");
       const staffId = String(body.staffId || "");
-      const { data: order } = await admin.from("orders").select("id,vendor_id,customer_id,fulfilment_mode").eq("id", orderId).maybeSingle();
+      const { data: order } = await admin.from("orders").select("id,vendor_id,customer_id").eq("id", orderId).maybeSingle();
       if (!order) return NextResponse.json({ error: "Order not found." }, { status: 404 });
       if (profile.role === "vendor" && order.vendor_id !== profile.vendor_id) return NextResponse.json({ error: "This order belongs to another store." }, { status: 403 });
-      if (staffId && order.fulfilment_mode !== "vendor_delivery") return NextResponse.json({ error: "A delivery person can only be assigned to orders the store delivers itself, not to pick-ups or courier hand-overs." }, { status: 400 });
       await admin.from("delivery_assignments").delete().eq("order_id", orderId);
       if (staffId) {
         const { data: staff } = await admin.from("vendor_delivery_staff").select("id,vendor_id,full_name").eq("id", staffId).eq("vendor_id", order.vendor_id).maybeSingle();
@@ -1545,19 +1447,20 @@ export async function POST(request: Request) {
           expiry_date: expiryDate,
           verification_status: isResubmit ? "submitted" : "draft",
           created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
         };
         const insRes = await admin.from("vendor_documents").insert(insertPayload);
         if (insRes.error && /file_name/i.test(insRes.error.message)) {
           delete insertPayload.file_name;
-          await admin.from("vendor_documents").insert(insertPayload);
+          const retryRes = await admin.from("vendor_documents").insert(insertPayload);
+          if (retryRes.error) throw retryRes.error;
+        } else if (insRes.error) {
+          throw insRes.error;
         }
       } else if (existing?.id) {
         // Update the current document
         const updatePayload: Record<string, unknown> = {
           document_number: documentNumber,
           expiry_date: expiryDate,
-          updated_at: new Date().toISOString(),
         };
         if (docPath && docPath !== "pending-upload") updatePayload.storage_path = docPath;
         if (docFileName) updatePayload.file_name = docFileName;
@@ -1566,7 +1469,10 @@ export async function POST(request: Request) {
         const updRes = await admin.from("vendor_documents").update(updatePayload).eq("id", existing.id);
         if (updRes.error && /file_name/i.test(updRes.error.message)) {
           delete updatePayload.file_name;
-          await admin.from("vendor_documents").update(updatePayload).eq("id", existing.id);
+          const retryRes = await admin.from("vendor_documents").update(updatePayload).eq("id", existing.id);
+          if (retryRes.error) throw retryRes.error;
+        } else if (updRes.error) {
+          throw updRes.error;
         }
       } else {
         // First time adding document
@@ -1579,12 +1485,14 @@ export async function POST(request: Request) {
           expiry_date: expiryDate,
           verification_status: isResubmit ? "submitted" : "draft",
           created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
         };
         const insRes = await admin.from("vendor_documents").insert(insertPayload);
         if (insRes.error && /file_name/i.test(insRes.error.message)) {
           delete insertPayload.file_name;
-          await admin.from("vendor_documents").insert(insertPayload);
+          const retryRes = await admin.from("vendor_documents").insert(insertPayload);
+          if (retryRes.error) throw retryRes.error;
+        } else if (insRes.error) {
+          throw insRes.error;
         }
       }
 
@@ -1627,49 +1535,263 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, fssaiNumber: documentNumber, expiryDate, fileName: docFileName, storagePath: docPath });
     }
 
-    if (action === "vendor_markups") {
-      // The vendor sees what Sheplates added on top of each of their own items, so the catalogue shows the price customers pay.
-      if (profile.role !== "vendor" || !profile.vendor_id) return NextResponse.json({ error: "Vendor access required." }, { status: 403 });
-      const items = await admin.from("vendor_menu_items").select("id").eq("vendor_id", profile.vendor_id);
-      if (items.error) throw items.error;
-      const ids = (items.data || []).map((row) => row.id as string);
-      const markups: Record<string, number> = {};
-      for (let i = 0; i < ids.length; i += 100) {
-        const chunk = await admin.from("vendor_item_markups").select("menu_item_id,markup_percent").in("menu_item_id", ids.slice(i, i + 100));
-        if (chunk.error) throw chunk.error;
-        for (const row of chunk.data || []) markups[String(row.menu_item_id)] = Number(row.markup_percent || 0);
-      }
-      return NextResponse.json({ markups });
-    }
-
-    if (action === "list_outlets") {
-      if (profile.role !== "vendor" || !profile.vendor_id) return NextResponse.json({ error: "Vendor access required." }, { status: 403 });
-      const result = await admin.from("vendor_outlets").select("id,name,address,latitude,longitude,service_radius_km,open_today,active,certificate_number,certificate_expiry").eq("vendor_id", profile.vendor_id).eq("active", true).order("created_at", { ascending: true });
-      if (result.error) throw result.error;
-      return NextResponse.json({ outlets: result.data || [] });
-    }
-
-    if (action === "create_outlet") {
-      if (profile.role !== "vendor" || !profile.vendor_id) return NextResponse.json({ error: "Vendor access required." }, { status: 403 });
-      const name = String(body.name || "").trim().slice(0, 80);
-      const address = String(body.address || "").trim().slice(0, 300);
-      if (name.length < 2) return NextResponse.json({ error: "Enter the outlet or POS name." }, { status: 400 });
-      if (address.length < 8) return NextResponse.json({ error: "Enter the complete outlet address." }, { status: 400 });
-      const { data: home } = await admin.from("vendors").select("latitude,longitude,service_radius_km").eq("id", profile.vendor_id).maybeSingle();
-      const latitude = Number.isFinite(Number(body.latitude)) ? Number(body.latitude) : Number(home?.latitude ?? 0);
-      const longitude = Number.isFinite(Number(body.longitude)) ? Number(body.longitude) : Number(home?.longitude ?? 0);
-      const inserted = await admin.from("vendor_outlets").insert({ vendor_id: profile.vendor_id, name, address, latitude, longitude, service_radius_km: Number(home?.service_radius_km || 5), open_today: false }).select("id,name,address,latitude,longitude,service_radius_km,open_today,active,certificate_number,certificate_expiry").single();
-      if (inserted.error) throw inserted.error;
-      const auditWrite = await admin.from("audit_logs").insert({ actor_id: profile.id, actor_role: profile.role, action: "vendor_outlet_created", entity_type: "vendor_outlets", entity_id: inserted.data.id, before_data: null, after_data: { name, address, vendor_id: profile.vendor_id } });
-      if (auditWrite.error) console.error("Could not write the outlet audit entry:", auditWrite.error.message);
-      return NextResponse.json({ ok: true, outlet: inserted.data });
-    }
-
     if (action === "save_outlet_certificate") {
       if (profile.role !== "vendor" || !profile.vendor_id) return NextResponse.json({ error: "Vendor access required." }, { status: 403 });
       const outletId = String(body.outletId || "");
-      const result = await admin.from("vendor_outlets").update({ certificate_number: String(body.certificateNumber || "") || null, certificate_expiry: body.certificateExpiry ? String(body.certificateExpiry) : null, updated_at: new Date().toISOString() }).eq("id", outletId).eq("vendor_id", profile.vendor_id);
+      const certificateNumber = String(body.certificateNumber || "").trim();
+      const certificateExpiry = String(body.certificateExpiry || "").trim();
+      const certificateProblem = outletCertificationProblem(certificateNumber, certificateExpiry, todayInIndia());
+      if (certificateProblem) return NextResponse.json({ error: certificateProblem }, { status: 400 });
+      if (!outletId) return NextResponse.json({ error: "Outlet is required." }, { status: 400 });
+      const result = await admin.from("vendor_outlets").update({ certificate_number: certificateNumber, certificate_expiry: certificateExpiry, updated_at: new Date().toISOString() }).eq("id", outletId).eq("vendor_id", profile.vendor_id).select("id").maybeSingle();
       if (result.error) throw result.error;
+      if (!result.data) return NextResponse.json({ error: "Outlet not found." }, { status: 404 });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "create_vendor_outlet") {
+      if (profile.role !== "vendor" || !profile.vendor_id) return NextResponse.json({ error: "Vendor access required." }, { status: 403 });
+      const name = String(body.name || "").trim();
+      const address = String(body.address || "").trim();
+      const latitude = Number(body.latitude);
+      const longitude = Number(body.longitude);
+      const radiusKm = Number(body.radiusKm);
+      const certificateNumber = String(body.certificateNumber || "").trim();
+      const certificateExpiry = String(body.certificateExpiry || "").trim();
+      if (!name) return NextResponse.json({ error: "Outlet name is required." }, { status: 400 });
+      if (!address) return NextResponse.json({ error: "Outlet address is required." }, { status: 400 });
+      if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+        return NextResponse.json({ error: "Find the outlet address on the map before submitting it." }, { status: 400 });
+      }
+      if (!Number.isFinite(radiusKm) || radiusKm < 0.5 || radiusKm > 100) {
+        return NextResponse.json({ error: "Service radius must be between 0.5 and 100 km." }, { status: 400 });
+      }
+      const certificateProblem = outletCertificationProblem(certificateNumber, certificateExpiry, todayInIndia());
+      if (certificateProblem) return NextResponse.json({ error: certificateProblem }, { status: 400 });
+      const result = await admin.from("vendor_outlets").insert({
+        vendor_id: profile.vendor_id,
+        name,
+        address,
+        latitude,
+        longitude,
+        service_radius_km: radiusKm,
+        certificate_number: certificateNumber,
+        certificate_expiry: certificateExpiry,
+        active: false,
+        open_today: false,
+      }).select("id,vendor_id,name,address,latitude,longitude,service_radius_km,open_today,active,certificate_number,certificate_expiry,certificate_storage_path").single();
+      if (result.error) throw result.error;
+      const opsProfiles = await admin.from("profiles").select("id").in("role", ["operations", "admin"]).limit(10);
+      if (opsProfiles.data?.length) {
+        await admin.from("notifications").insert(
+          opsProfiles.data.map((ops) => ({
+            recipient_id: ops.id,
+            kind: "pos_outlet_submitted",
+            title: "New POS outlet awaiting approval",
+            body: `${name} (${address}) was submitted for verification.`,
+            entity_type: "vendor",
+            entity_id: profile.vendor_id,
+          }))
+        );
+      }
+      return NextResponse.json({ outlet: result.data });
+    }
+
+    if (action === "review_vendor_outlet") {
+      if (profile.role !== "operations" && profile.role !== "admin") {
+        return NextResponse.json({ error: "Operations access required." }, { status: 403 });
+      }
+      const outletId = String(body.outletId || "");
+      if (!outletId) return NextResponse.json({ error: "Outlet is required." }, { status: 400 });
+      const outlet = await admin.from("vendor_outlets")
+        .select("id,vendor_id,certificate_number,certificate_expiry")
+        .eq("id", outletId)
+        .maybeSingle();
+      if (outlet.error) throw outlet.error;
+      if (!outlet.data) return NextResponse.json({ error: "Outlet not found." }, { status: 404 });
+      const certificateProblem = outletCertificationProblem(
+        String(outlet.data.certificate_number || ""),
+        String(outlet.data.certificate_expiry || ""),
+        todayInIndia(),
+      );
+      if (certificateProblem) return NextResponse.json({ error: certificateProblem }, { status: 409 });
+      const result = await admin.from("vendor_outlets")
+        .update({ active: true, open_today: true, updated_at: new Date().toISOString() })
+        .eq("id", outletId)
+        .select("id,vendor_id,name,address,latitude,longitude,service_radius_km,open_today,active,certificate_number,certificate_expiry,certificate_storage_path")
+        .single();
+      if (result.error) throw result.error;
+      return NextResponse.json({ outlet: result.data });
+    }
+
+    if (action === "request_category_change") {
+      if (profile.role !== "vendor" || !profile.vendor_id) {
+        return NextResponse.json({ error: "Vendor access required." }, { status: 403 });
+      }
+      const requestedCategory = String(body.requestedCategory || "").trim();
+      if (!requestedCategory) {
+        return NextResponse.json({ error: "Requested business category is required." }, { status: 400 });
+      }
+      const { data: vendorRow, error: vendorErr } = await admin
+        .from("vendors")
+        .select("id,name,category")
+        .eq("id", profile.vendor_id)
+        .maybeSingle();
+      if (vendorErr) throw vendorErr;
+      if (!vendorRow) return NextResponse.json({ error: "Vendor not found." }, { status: 404 });
+
+      const nowIso = new Date().toISOString();
+      // Keep the shop closed and do NOT overwrite vendors.category until approved
+      const closeRes = await admin
+        .from("vendors")
+        .update({ store_open_today: false, operational_status: "inactive", updated_at: nowIso })
+        .eq("id", profile.vendor_id);
+      if (closeRes.error) throw closeRes.error;
+
+      // Mark any previous pending category change request as superseded
+      await admin
+        .from("vendor_documents")
+        .update({ verification_status: "rejected" })
+        .eq("vendor_id", profile.vendor_id)
+        .eq("document_type", "category_change_request")
+        .eq("verification_status", "submitted");
+
+      const docRes = await admin.from("vendor_documents").insert({
+        vendor_id: profile.vendor_id,
+        document_type: "category_change_request",
+        document_number: requestedCategory,
+        storage_path: "category-change",
+        verification_status: "submitted",
+        metadata: {
+          previousCategory: vendorRow.category,
+          requestedCategory,
+          requestedBy: ctx.user.id,
+          requestedAt: nowIso,
+        },
+        created_at: nowIso,
+      });
+      if (docRes.error) throw docRes.error;
+
+      const opsAndAdmin = await admin.from("profiles").select("id").in("role", ["operations", "admin"]).limit(20);
+      if (opsAndAdmin.data?.length) {
+        await admin.from("notifications").insert(
+          opsAndAdmin.data.map((recipient) => ({
+            recipient_id: recipient.id,
+            kind: "category_change_request",
+            title: "Business category change pending approval",
+            body: `${vendorRow.name} requested to change category from ${vendorRow.category} to ${requestedCategory}. Shop is closed until approved.`,
+            entity_type: "vendor",
+            entity_id: profile.vendor_id,
+          }))
+        );
+      }
+      return NextResponse.json({ ok: true, pendingCategory: requestedCategory });
+    }
+
+    if (action === "decide_category_change") {
+      if (profile.role !== "operations" && profile.role !== "admin") {
+        return NextResponse.json({ error: "Operations or Admin access required." }, { status: 403 });
+      }
+      const vendorId = String(body.vendorId || "");
+      const approved = Boolean(body.approved);
+      if (!vendorId) return NextResponse.json({ error: "Vendor is required." }, { status: 400 });
+
+      const { data: reqDoc, error: reqErr } = await admin
+        .from("vendor_documents")
+        .select("id,document_number,metadata")
+        .eq("vendor_id", vendorId)
+        .eq("document_type", "category_change_request")
+        .eq("verification_status", "submitted")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (reqErr) throw reqErr;
+
+      const requestedCategory = String(reqDoc?.document_number || body.requestedCategory || "").trim();
+      if (!requestedCategory && approved) {
+        return NextResponse.json({ error: "No pending category change found." }, { status: 404 });
+      }
+
+      const nowIso = new Date().toISOString();
+      const { data: vendorRow } = await admin.from("vendors").select("id,owner_id,name,verification_status").eq("id", vendorId).maybeSingle();
+
+      if (approved) {
+        const vendorPatch: Record<string, unknown> = {
+          category: requestedCategory,
+          updated_at: nowIso,
+        };
+        if (vendorRow?.verification_status === "verified") {
+          vendorPatch.operational_status = "active";
+        }
+        const upd = await admin.from("vendors").update(vendorPatch).eq("id", vendorId);
+        if (upd.error) throw upd.error;
+      } else if (vendorRow?.verification_status === "verified") {
+        await admin.from("vendors").update({ operational_status: "active", updated_at: nowIso }).eq("id", vendorId);
+      }
+
+      if (reqDoc?.id) {
+        await admin
+          .from("vendor_documents")
+          .update({ verification_status: approved ? "verified" : "rejected" })
+          .eq("id", reqDoc.id);
+      }
+
+      if (vendorRow?.owner_id) {
+        await admin.from("notifications").insert({
+          recipient_id: vendorRow.owner_id,
+          kind: "category_change_decision",
+          title: approved ? "Business category change approved" : "Business category change rejected",
+          body: approved
+            ? `Your business category is now ${requestedCategory}. You can open your shop in Store & radius.`
+            : `Your request to change business category to ${requestedCategory || "the new category"} was not approved.`,
+          entity_type: "vendor",
+          entity_id: vendorId,
+        });
+      }
+      return NextResponse.json({ ok: true, approved, category: approved ? requestedCategory : undefined });
+    }
+
+    if (action === "notify_campaign_request") {
+      const campaignName = String(body.campaignName || "").trim();
+      const vendorName = String(body.vendorName || "Vendor").trim();
+      const vendorId = String(body.vendorId || profile.vendor_id || "");
+      const offer = String(body.offer || "").trim();
+      if (!campaignName) return NextResponse.json({ error: "Campaign name is required." }, { status: 400 });
+
+      const admins = await admin.from("profiles").select("id").eq("role", "admin").limit(20);
+      if (admins.data?.length) {
+        await admin.from("notifications").insert(
+          admins.data.map((recipient) => ({
+            recipient_id: recipient.id,
+            kind: "campaign_request",
+            title: "New vendor campaign request",
+            body: `${vendorName} requested campaign "${campaignName}"${offer ? ` (${offer})` : ""}. Review in Homepage & campaigns.`,
+            entity_type: "campaign_request",
+          }))
+        );
+      }
+      return NextResponse.json({ ok: true, notified: admins.data?.length || 0 });
+    }
+
+    if (action === "notify_campaign_decision") {
+      if (profile.role !== "admin") return NextResponse.json({ error: "Admin access required." }, { status: 403 });
+      const vendorId = String(body.vendorId || "");
+      const campaignName = String(body.campaignName || "").trim();
+      const approved = Boolean(body.approved);
+      if (vendorId && campaignName) {
+        const { data: vendorRow } = await admin.from("vendors").select("owner_id").eq("id", vendorId).maybeSingle();
+        if (vendorRow?.owner_id) {
+          await admin.from("notifications").insert({
+            recipient_id: vendorRow.owner_id,
+            kind: "campaign_decision",
+            title: approved ? "Campaign request approved" : "Campaign request declined",
+            body: approved
+              ? `Super Admin approved "${campaignName}" and opened campaign setup.`
+              : `Super Admin declined your campaign request "${campaignName}".`,
+            entity_type: "campaign_decision",
+          });
+        }
+      }
       return NextResponse.json({ ok: true });
     }
 

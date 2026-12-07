@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { staffGuard } from "@/lib/staff-guard";
 import { createClient } from "@supabase/supabase-js";
 import { MIN_DELIVERY_FEE } from "@/lib/billing";
 
@@ -21,14 +20,12 @@ async function staffCaller(request: Request) {
   const { data: profile } = await caller.from("profiles").select("role").eq("id", data.user.id).maybeSingle();
   if (!profile || !["operations", "admin"].includes(String(profile.role))) return { error: NextResponse.json({ error: "Only Operations or Super Admin can change commercial terms." }, { status: 403 }) } as const;
   const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
-  return { admin, caller, user: { id: data.user.id, role: String(profile.role) } as Caller } as const;
+  return { admin, user: { id: data.user.id, role: String(profile.role) } as Caller } as const;
 }
 
 export async function GET(request: Request) {
   const ctx = await staffCaller(request);
   if ("error" in ctx) return ctx.error;
-  const denied = await staffGuard(ctx.caller, { module: "vendor_payments", need: "read" });
-  if (denied) return denied;
   const vendorId = new URL(request.url).searchParams.get("vendorId") || "";
   if (!vendorId) return NextResponse.json({ error: "vendorId is required." }, { status: 400 });
   const vendor = await ctx.admin.from("vendors").select("id,category,gst_mode,delivery_fee_override").eq("id", vendorId).maybeSingle();
@@ -45,8 +42,6 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const ctx = await staffCaller(request);
   if ("error" in ctx) return ctx.error;
-  const denied = await staffGuard(ctx.caller, { unscopedOnly: true });
-  if (denied) return denied;
   let body: { vendorId?: string; commissionPercent?: number | null; gstMode?: string | null; deliveryFeeOverride?: number | null };
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid request." }, { status: 400 }); }
   const vendorId = String(body.vendorId || "");

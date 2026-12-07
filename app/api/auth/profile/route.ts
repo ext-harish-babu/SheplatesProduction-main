@@ -36,8 +36,7 @@ export async function POST(request: Request) {
     body = (await request.json()) as typeof body;
   } catch {}
 
-  // Only these two roles can ever be asked for from the browser; staff roles are never set here.
-  const preferredRole = body.preferredRole === "vendor" || body.preferredRole === "customer" ? body.preferredRole : undefined;
+  const preferredRole = body.preferredRole;
   const userMeta = user.user_metadata || {};
   const metaName = (body.name?.trim() || userMeta.full_name || userMeta.name || user.email?.split("@")[0] || "User") as string;
 
@@ -77,8 +76,7 @@ export async function POST(request: Request) {
 
   // Profile already exists:
   // If user signed up/in via Vendor portal or user_metadata says vendor, ensure role is vendor
-  // Only a customer account can become a vendor here. Staff accounts (operations, admin, delivery) keep their role.
-  if (effectiveRole === "vendor" && profile.role === "customer") {
+  if (effectiveRole === "vendor" && profile.role !== "vendor") {
     const { data: updatedProfile, error: updateError } = await c.admin
       .from("profiles")
       .update({ role: "vendor", full_name: metaName })

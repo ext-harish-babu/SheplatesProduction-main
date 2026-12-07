@@ -303,23 +303,22 @@ test("Shared: p0-vendor-management.tsx submit button is disabled when field erro
 
 test("Shared: certificate file accepts PDF only in p0 form (not JPG/PNG)", async () => {
   const p0Src = await readFile(path.join(root, "components/p0-vendor-management.tsx"), "utf8");
-  assert.ok(p0Src.includes('"application/pdf,.pdf"'), "cert input accepts PDF only");
+  assert.ok(p0Src.includes('accept="application/pdf,.pdf"'), "cert input accept=pdf only");
   assert.ok(p0Src.includes("application/pdf"), "MIME type check for PDF");
 });
 
 test("Shared: shop image upload shows file name, size and Remove/Replace buttons after selection", async () => {
   const p0Src = await readFile(path.join(root, "components/p0-vendor-management.tsx"), "utf8");
-  assert.ok(p0Src.includes("file={shopImage}"), "shop image uses the shared upload field");
-  assert.ok(p0Src.includes("file.name"), "shows file name");
-  assert.ok(p0Src.includes("file.size"), "shows file size");
+  assert.ok(p0Src.includes("shopImage.name"), "shows file name");
+  assert.ok(p0Src.includes("shopImage.size"), "shows file size");
   assert.ok(p0Src.includes(">Remove<"), "Remove button present");
-  assert.match(p0Src, />\s*Replace\s*</, "Replace button present");
+  assert.ok(p0Src.includes(">Replace<"), "Replace button present");
 });
 
 test("Shared: FSSAI certificate shows file name, size and Remove/Replace after selection", async () => {
   const p0Src = await readFile(path.join(root, "components/p0-vendor-management.tsx"), "utf8");
-  assert.ok(p0Src.includes("file={certificate}"), "certificate uses the shared upload field");
-  assert.ok(p0Src.includes("file.name") && p0Src.includes("file.size"), "shows cert file name and size");
+  assert.ok(p0Src.includes("certificate.name"), "shows cert file name");
+  assert.ok(p0Src.includes("certificate.size"), "shows cert file size");
 });
 
 test("Shared: FSSAI live digit counter rendered", async () => {

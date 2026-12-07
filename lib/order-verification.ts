@@ -4,15 +4,6 @@ export const CODE_DIGITS = 6;
 export const MAX_ATTEMPTS = 5;
 
 /**
- * The server secret the codes are hashed and encrypted with. A dedicated ORDER_VERIFICATION_SECRET is best; the service key is the fallback.
- * There is deliberately no built-in default: a secret that is written in the source would let anyone who can read an order's stored hash
- * work out its 6-digit code. With no secret, no code is issued and nothing can be verified.
- */
-export function orderCodeSecret(): string {
-  return process.env.ORDER_VERIFICATION_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-}
-
-/**
  * Generates a random 6-digit verification code (e.g. "048291").
  * Matches Food Drops and Third-party delivery (both use 6 digits).
  */

@@ -12,7 +12,7 @@ test("Vendor QR Code Navigation & Store Profile Opening", () => {
   // 2. Pre-auth deep link preservation in components/sheplates-entry.tsx
   const entryComponent = fs.readFileSync("components/sheplates-entry.tsx", "utf8");
   assert.ok(entryComponent.includes('sessionStorage.setItem("sheplates_pending_vendor", vendorParam)'), "Preserves vendor ID in sessionStorage across auth redirects");
-  assert.ok(entryComponent.includes("Guest mode enabled"), "Scanned visitors browse the store as a guest; sign-in is asked for only when they buy");
+  assert.ok(entryComponent.includes('setAuthAudience("customer")'), "Directs scanned visitors to customer sign-in");
 
   // 3. Vendor deep-link resolution and store opening in components/sheplates-v3.tsx
   const app = fs.readFileSync("components/sheplates-v3.tsx", "utf8");

@@ -119,6 +119,11 @@ test("Compliance rules: PDF check, field formats, and what is stored for each do
   assert.equal(c.fssaiFieldProblem("12345"), "FSSAI licence number must be 14 digits.");
   assert.equal(c.fssaiFieldProblem("123456789012345"), "FSSAI licence number must be 14 digits.");
   assert.equal(c.fssaiFieldProblem("12423008000401"), null, "valid 14-digit FSSAI");
+  assert.equal(c.certificationExpiryProblem("", "2026-12-01"), "Certification expiry date is required.");
+  assert.equal(c.certificationExpiryProblem("2026-02-30", "2026-01-01"), "Enter a valid certification expiry date.");
+  assert.equal(c.certificationExpiryProblem("2026-11-30", "2026-12-01"), "Certification expiry date must be a future date.");
+  assert.equal(c.certificationExpiryProblem("2026-12-01", "2026-12-01"), "Certification expiry date must be a future date.");
+  assert.equal(c.outletCertificationProblem("12423008000401", "2026-12-02", "2026-12-01"), null);
   assert.equal(c.FSSAI_PATTERN.test("12423008000401"), true);
   assert.equal(c.FSSAI_PATTERN.test("1242300800040"), false);
 });
@@ -144,7 +149,7 @@ test("Compliance UI: FSSAI doc has field validation and auto-focus refs for requ
   assert.ok(v3Ui.includes("focus(fssaiRef, \"fssai-number-input\")"), "auto-focuses FSSAI input when missing or invalid");
   assert.ok(v3Ui.includes("focus(expiryRef, \"fssai-expiry-input\")"), "auto-focuses expiry input when missing");
   assert.ok(v3Ui.includes("focus(null, \"fssai-file-input\")"), "auto-focuses FSSAI file input when certificate missing");
-  assert.ok(!v3Ui.includes("vendor-terms-checkbox"), "vendors are no longer asked to accept the Terms & Conditions");
+  assert.ok(v3Ui.includes("focus(null, \"vendor-terms-checkbox\")"), "auto-focuses terms checkbox when not accepted");
 });
 
 test("Verification resubmission: editing FSSAI doc number persists and reflects in Operations queue", () => {

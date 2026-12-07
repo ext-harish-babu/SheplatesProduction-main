@@ -26,8 +26,8 @@ test("P0 management owns the WhatsApp field and defaults the requested operating
   assert.match(p0Ui, /whatsappNumber:\s*""/);
   assert.doesNotMatch(p0Ui, /9080195630/, "no real phone number is pre-filled");
   assert.match(p0Ui, /durationHours:\s*"7"/);
-  assert.match(p0Ui, /normalizeIndianMobile\(form\.whatsappNumber\)/);
-  assert.match(p0Ui, /request\.append\("durationHours", form\.durationHours\)/);
+  assert.match(p0Ui, /normalizeWhatsAppNumber\(form\.whatsappNumber\)/);
+  assert.match(p0Ui, /durationHours:\s*form\.durationHours/);
   assert.match(p0Ui, /Operating duration \(hours\/day\)/);
 });
 

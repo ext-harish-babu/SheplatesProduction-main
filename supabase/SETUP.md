@@ -69,7 +69,7 @@ NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=YOUR_ANON_KEY
 SUPABASE_SERVICE_ROLE_KEY=YOUR_SERVER_ONLY_SERVICE_ROLE_KEY
 URUV_API_KEY=YOUR_URUV_KEY
-AI_MODEL=uruv-light
+AI_MODEL=uruv-chat
 ```
 
 Never expose the service-role key through a variable beginning with `NEXT_PUBLIC_`.

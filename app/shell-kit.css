@@ -151,59 +151,8 @@ body { overflow-x: hidden; }
   .k-pr-act { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; align-items: center; }
 }
 
-/* Vendor-first Marketplace: category banner, sub-category chips, vendor cards */
-.k-mbanner { display: flex; align-items: center; gap: 18px; padding: 18px 22px; border-radius: 28px; background: var(--surface-soft); box-shadow: inset 0 0 0 1px var(--border); font-family: "Outfit", sans-serif; }
-.k-mbanner-ic { flex: none; width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center; font-size: 34px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); }
-.k-mbanner h2 { font: 700 30px/1.1 "Outfit", sans-serif; letter-spacing: -0.01em; text-wrap: balance; }
-.k-mbanner p { margin-top: 4px; font-size: 15px; color: var(--text-secondary); max-width: 62ch; }
-.k-mbanner-n { margin-left: auto; flex: none; padding: 8px 14px; border-radius: 999px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); font: 600 13px "Outfit", sans-serif; }
-.k-subchips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: none; }
-.k-subchips::-webkit-scrollbar { display: none; }
-.k-sub { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px; border: 0; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); font: 600 15px "Outfit", sans-serif; color: var(--foreground); cursor: pointer; }
-.k-sub span { font: 600 12px "Outfit", sans-serif; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.k-sub.on { background: var(--selected); color: var(--on-brand); box-shadow: none; }
-.k-sub.on span { color: inherit; opacity: 0.85; }
-.k-toggle { display: inline-flex; padding: 4px; border-radius: 999px; background: var(--surface-soft); box-shadow: inset 0 0 0 1px var(--border); font-family: "Outfit", sans-serif; }
-.k-toggle button { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border: 0; border-radius: 999px; background: transparent; font: 600 14px "Outfit", sans-serif; color: var(--foreground); cursor: pointer; }
-.k-toggle button small { font-size: 12px; font-weight: 500; opacity: 0.8; }
-.k-toggle button.on { background: var(--selected); color: var(--on-brand); }
-.k-vlist { display: flex; flex-direction: column; gap: 14px; }
-.k-vcard { display: grid; grid-template-columns: 220px minmax(0, 1fr) auto; grid-template-areas: "photo main go" "photo items items"; gap: 18px; align-items: center; padding: 14px; border-radius: 28px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); font-family: "Outfit", sans-serif; }
-.k-vcard-photo { grid-area: photo; position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: 22px; overflow: hidden; background: none; cursor: pointer; }
-.k-vcard-img { width: 100%; height: 150px; }
-.k-vcard-rate { position: absolute; left: 10px; bottom: 10px; background: rgba(21, 40, 42, 0.78); color: #fff; padding: 4px 10px; border-radius: 999px; font: 600 13px "Outfit", sans-serif; display: inline-flex; align-items: center; gap: 4px; }
-.k-vcard-main { grid-area: main; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.k-vcard-main h3 { display: flex; align-items: center; gap: 6px; font: 700 21px/1.15 "Outfit", sans-serif; overflow-wrap: anywhere; }
-.k-vcard-cat { width: max-content; max-width: 100%; }
-.k-vcard-bio { font-size: 14px; color: var(--text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.k-vcard-meta { display: flex; flex-wrap: wrap; gap: 14px; font: 500 14px "Outfit", sans-serif; }
-.k-vcard-meta span { display: inline-flex; align-items: center; gap: 4px; }
-.k-vcard-badges { display: flex; flex-wrap: wrap; gap: 6px; }
-.k-vcard-items { grid-area: items; display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
-.k-vcard-items li { width: 92px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px 8px; border-radius: 16px; background: var(--surface-soft); text-align: center; }
-.k-vcard-pimg { width: 100%; height: 64px; border-radius: 12px; }
-.k-vcard-items b { max-width: 100%; font: 600 12px/1.2 "Outfit", sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.k-vcard-items span { font: 500 11px "Outfit", sans-serif; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.k-vcard-items .k-vcard-more { justify-content: center; font-weight: 600; background: transparent; }
-.k-vcard-go { grid-area: go; align-self: start; white-space: nowrap; }
-@media (max-width: 760px) {
-  .k-vcard { grid-template-columns: 160px minmax(0, 1fr); grid-template-areas: "photo main" "items items" "go go"; }
-  .k-vcard-go { width: 100%; }
-}
-@media (max-width: 640px) {
-  .k-mbanner { flex-wrap: wrap; padding: 14px 16px; gap: 12px; }
-  .k-mbanner-ic { width: 52px; height: 52px; font-size: 28px; border-radius: 16px; }
-  .k-mbanner h2 { font-size: 24px; }
-  .k-mbanner p { display: none; }
-  .k-mbanner-n { margin-left: 0; }
-  .k-vcard { grid-template-columns: minmax(0, 1fr); grid-template-areas: "photo" "main" "items" "go"; }
-  .k-vcard-img { height: 170px; min-height: 0; }
-  .k-vcard-items li { width: calc(25% - 6px); min-width: 72px; }
-}
-
 /* Sign-in / create account from W03 / W04: teal panel beside the form */
-html .sp-auth-dialog[data-slot="dialog-content"] { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: min(1040px, 94vw) !important; max-width: min(1040px, 94vw) !important; padding: 0 !important; border-radius: 32px; overflow-x: hidden; overflow-y: auto !important; overscroll-behavior: contain; max-height: calc(100dvh - 24px) !important; gap: 0; }
-/* The dialog is taller than a short laptop window: it must scroll (it used to be overflow: hidden, so the form was cut off and could not be reached). */
+html .sp-auth-dialog[data-slot="dialog-content"] { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: min(1040px, 94vw) !important; max-width: min(1040px, 94vw) !important; padding: 0 !important; border-radius: 32px; overflow: hidden; gap: 0; }
 html .sp-auth-dialog .sp-auth-hero { background: var(--selected) !important; color: var(--on-brand); padding: 40px !important; display: flex; flex-direction: column; justify-content: space-between; gap: 28px; min-height: 560px; border: 0 !important; }
 /* text on the teal panel is always the on-brand colour (the dialog title otherwise inherits dark ink) */
 .sp-auth-dialog .sp-auth-hero, .sp-auth-dialog .sp-auth-hero [data-slot="dialog-title"], .sp-auth-dialog .k-auth-brand { color: var(--on-brand) !important; }

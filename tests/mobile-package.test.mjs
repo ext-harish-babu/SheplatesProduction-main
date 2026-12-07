@@ -27,7 +27,7 @@ test("both apps use one app id, the hosted address and portrait phone settings",
 test("Android declares only the permissions the app uses and keeps secrets out of git", async () => {
   const manifest = await read("mobile/android/app/src/main/AndroidManifest.xml");
   const permissions = [...manifest.matchAll(/uses-permission android:name="android\.permission\.(\w+)"/g)].map((m) => m[1]).sort();
-  assert.deepEqual(permissions, ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "CAMERA", "INTERNET", "POST_NOTIFICATIONS"]);
+  assert.deepEqual(permissions, ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "CAMERA", "INTERNET"]);
   assert.match(manifest, /usesCleartextTraffic="false"/);
   assert.match(manifest, /screenOrientation="portrait"/);
   const gradle = await read("mobile/android/app/build.gradle");

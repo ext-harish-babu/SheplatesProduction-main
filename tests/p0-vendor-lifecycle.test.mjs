@@ -135,7 +135,7 @@ test("P0 upgrades offer the Rs 499 Taster plan and the database accepts it", () 
 
 test("P0 listing creation uploads a validated shop image and stores its public URL", () => {
   assert.match(management, /request\.append\("shopImage", shopImage\)/);
-  assert.match(management, /image\/png,image\/jpeg,image\/webp/);
+  assert.match(management, /type="file" accept="image\/png,image\/jpeg,image\/webp"/);
   assert.match(api, /request\.formData\(\)/);
   assert.match(api, /p0-shop-images"\)\.upload\(imagePath, shopImage/);
   assert.match(api, /p_logo_url: logoUrl/);

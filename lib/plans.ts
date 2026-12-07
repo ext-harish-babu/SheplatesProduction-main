@@ -22,6 +22,7 @@ export interface PlanLimits {
   foodStories: boolean; // true for Crave, Thrive, Crown
   priorityAlerts: boolean; // Crown only
   defaultCommissionPercent: number; // 10%
+  includedAiCredits: number; // 0 for Taster, 200 for Crave, 400 for Thrive, 800 for Crown
 }
 
 export const PLAN_LIMITS: Record<PlanCode, PlanLimits> = {
@@ -42,6 +43,7 @@ export const PLAN_LIMITS: Record<PlanCode, PlanLimits> = {
     foodStories: false,
     priorityAlerts: false,
     defaultCommissionPercent: 0,
+    includedAiCredits: 0,
   },
   crave: {
     code: "crave",
@@ -60,6 +62,7 @@ export const PLAN_LIMITS: Record<PlanCode, PlanLimits> = {
     foodStories: true,
     priorityAlerts: false,
     defaultCommissionPercent: 10,
+    includedAiCredits: 200,
   },
   thrive: {
     code: "thrive",
@@ -78,6 +81,7 @@ export const PLAN_LIMITS: Record<PlanCode, PlanLimits> = {
     foodStories: true,
     priorityAlerts: false,
     defaultCommissionPercent: 10,
+    includedAiCredits: 400,
   },
   crown: {
     code: "crown",
@@ -96,6 +100,7 @@ export const PLAN_LIMITS: Record<PlanCode, PlanLimits> = {
     foodStories: true,
     priorityAlerts: true,
     defaultCommissionPercent: 10,
+    includedAiCredits: 800,
   },
 };
 

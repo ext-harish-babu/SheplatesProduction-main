@@ -2,8 +2,7 @@
  * Vendor onboarding compliance documents: which documents exist, what each one asks for, and the checks that run
  * before anything is uploaded. Pure (no network, no React), so the rules are easy to test.
  *
- * Required to submit: the Food Safety Certificate (FSSAI), a Government ID proof, an Address proof and the Bank details. The other three
- * (PAN, business registration, catalogue) are optional, but Operations may ask for them.
+ * Only the Food Safety Certificate (FSSAI) is mandatory. The other six are optional but Operations may ask for them.
  * Every document must be a PDF. The numbers a vendor types (PAN, bank account, registration) are stored with the
  * document in vendor_documents, which only the vendor and Operations/Super Admin can read, never on the public vendor row.
  */
@@ -50,17 +49,10 @@ export const EMPTY_COMPLIANCE_FIELDS: ComplianceFields = {
   bankName: "", bankAccountNumber: "", bankIfsc: "", businessRegType: BUSINESS_REG_TYPES[0], businessRegNumber: "", productInfoTitle: "",
 };
 
-/** Documents a vendor must attach before the application can be sent (the FSSAI certificate has its own fields). */
-export const REQUIRED_COMPLIANCE_KEYS: OptionalComplianceKey[] = ["government_id", "address_proof", "bank_details"];
-export function isRequiredCompliance(key: OptionalComplianceKey): boolean { return REQUIRED_COMPLIANCE_KEYS.includes(key); }
-
 export const COMPLIANCE_DOCS: Array<{ key: OptionalComplianceKey; order: number; title: string; short: string; hint: string; inputId: string; uploadLabel: string }> = [
   { key: "pan", order: 1, title: "PAN Card", short: "PAN Card", hint: "Permanent Account Number card of the proprietor or business", inputId: "pan-file-input", uploadLabel: "Upload PAN PDF" },
-  { key: "government_id", order: 2, title: "Government Identity Proof", short: "Govt ID", hint: "Official government issued identity card", inputId: "govid-file-input", uploadLabel: "Upload ID PDF" },
-  { key: "address_proof", order: 3, title: "Address Proof", short: "Address Proof", hint: "Utility bill, rent agreement or property tax receipt", inputId: "addressproof-file-input", uploadLabel: "Upload address proof PDF" },
-  { key: "bank_details", order: 4, title: "Bank Details (Cheque / Passbook)", short: "Bank Details", hint: "Bank account and cancelled cheque or passbook, used for payouts", inputId: "bank-file-input", uploadLabel: "Upload bank proof PDF" },
-  { key: "business_details", order: 5, title: "Business Details (GSTIN / MSME)", short: "Business Reg", hint: "GST certificate, MSME Udyam, Shop & Establishment or trade licence", inputId: "business-file-input", uploadLabel: "Upload registration PDF" },
-  { key: "product_information", order: 6, title: "Product Information / Catalogue", short: "Product Info", hint: "Menu, product descriptions or a pricing sheet", inputId: "productinfo-file-input", uploadLabel: "Upload catalogue PDF" },
+  { key: "address_proof", order: 2, title: "Address Proof", short: "Address Proof", hint: "Utility bill, rent agreement or property tax receipt", inputId: "addressproof-file-input", uploadLabel: "Upload address proof PDF" },
+  { key: "bank_details", order: 3, title: "Bank Details (Cheque / Passbook)", short: "Bank Details", hint: "Bank account and cancelled cheque or passbook, used for payouts", inputId: "bank-file-input", uploadLabel: "Upload bank proof PDF" },
 ];
 
 export function isPdfFile(file: Pick<File, "name" | "type">): boolean {
@@ -160,6 +152,22 @@ export function fssaiFieldProblem(fssai: string, required = false): string | nul
     return "FSSAI licence number must be 14 digits.";
   }
   return null;
+}
+
+export function certificationExpiryProblem(expiryDate: string, today: string): string | null {
+  const value = expiryDate.trim();
+  if (!value) return "Certification expiry date is required.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return "Enter a valid certification expiry date.";
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    return "Enter a valid certification expiry date.";
+  }
+  if (value <= today) return "Certification expiry date must be a future date.";
+  return null;
+}
+
+export function outletCertificationProblem(certificateNumber: string, expiryDate: string, today: string): string | null {
+  return fssaiFieldProblem(certificateNumber, true) || certificationExpiryProblem(expiryDate, today);
 }
 
 export const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
@@ -289,6 +297,40 @@ export function getComplianceDocProblems(
   return problems;
 }
 
+/** Checks that all mandatory onboarding documents (PAN Card, Address Proof, Bank Details) have valid fields and PDFs attached. */
+export function mandatoryComplianceProblems(
+  fields: ComplianceFields,
+  files: Partial<Record<OptionalComplianceKey, File | null>>
+): string[] {
+  const problems: string[] = [];
+
+  if (!fields.panNumber.trim()) problems.push("PAN number is required.");
+  if (!files.pan) problems.push("Please upload your PAN Card PDF.");
+  problems.push(...getComplianceDocProblems("pan", fields, Boolean(files.pan)));
+
+  if (!fields.addressProofRef.trim()) {
+    problems.push(
+      fields.addressProofType === "Aadhaar Card"
+        ? "Aadhaar number is required for Address Proof."
+        : `Reference / consumer number is required for ${fields.addressProofType}.`
+    );
+  }
+  if (!files.address_proof) problems.push("Please upload your Address Proof PDF.");
+  problems.push(...getComplianceDocProblems("address_proof", fields, Boolean(files.address_proof)));
+
+  if (!fields.bankName.trim()) problems.push("Bank name is required.");
+  if (!fields.bankAccountNumber.trim()) problems.push("Bank account number is required.");
+  if (!fields.bankIfsc.trim()) problems.push("IFSC code is required.");
+  if (!files.bank_details) problems.push("Please upload your Bank Details PDF.");
+  problems.push(...getComplianceDocProblems("bank_details", fields, Boolean(files.bank_details)));
+
+  if (files.business_details || fields.businessRegNumber.trim()) {
+    problems.push(...getComplianceDocProblems("business_details", fields, Boolean(files.business_details)));
+  }
+
+  return Array.from(new Set(problems));
+}
+
 /** Format checks for whatever the vendor typed. Empty values are fine because these fields are optional unless a file is attached. */
 export function complianceFieldProblems(
   fields: ComplianceFields,
@@ -300,25 +342,6 @@ export function complianceFieldProblems(
     problems.push(...getComplianceDocProblems(doc.key, fields, hasFile));
   }
   return problems;
-}
-
-export type RequiredComplianceProblem = { key: OptionalComplianceKey; message: string; inputId: string };
-
-/**
- * What is still missing from the required documents. The first entry is the one to show. Every check here is a "must be filled" check;
- * the format checks (PAN, IFSC, account number) stay in complianceFieldProblems.
- */
-export function requiredComplianceProblems(files: Partial<Record<OptionalComplianceKey, { name: string; size: number; type: string } | null | undefined>>, fields: ComplianceFields): RequiredComplianceProblem[] {
-  const out: RequiredComplianceProblem[] = [];
-  const add = (key: OptionalComplianceKey, message: string, inputId: string) => out.push({ key, message, inputId });
-  if (!fields.govIdNumber.trim()) add("government_id", "Enter the number on your Government ID proof.", "govid-number-input");
-  if (!files.government_id) add("government_id", "Attach your Government ID proof (PDF).", "govid-file-input");
-  if (!files.address_proof) add("address_proof", "Attach your Address proof (PDF).", "addressproof-file-input");
-  if (!fields.bankName.trim()) add("bank_details", "Enter your bank name.", "bank-name-input");
-  if (!fields.bankAccountNumber.trim()) add("bank_details", "Enter your bank account number.", "bank-account-input");
-  if (!fields.bankIfsc.trim()) add("bank_details", "Enter your bank IFSC code.", "bank-ifsc-input");
-  if (!files.bank_details) add("bank_details", "Attach your bank proof, a cancelled cheque or passbook (PDF).", "bank-file-input");
-  return out;
 }
 
 /** What is stored as the document's number and extra details, per document. Returns nothing the vendor did not type. */

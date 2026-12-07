@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { staffGuard } from "@/lib/staff-guard";
 import { createClient } from "@supabase/supabase-js";
 import { isPdfBlankOrEmpty } from "@/lib/vendor-compliance";
 
@@ -14,21 +13,16 @@ export async function POST(request: Request) {
   if (!auth.user) return NextResponse.json({ error: "Sign in again." }, { status: 401 });
   const { data: profile } = await caller.from("profiles").select("role,vendor_id").eq("id", auth.user.id).maybeSingle();
   if (!profile || !["vendor", "operations", "admin"].includes(profile.role)) return NextResponse.json({ error: "Vendor or authorized staff access is required." }, { status: 403 });
-  if (profile.role !== "vendor") { const denied = await staffGuard(caller, { module: "p0_connect", need: "write" }); if (denied) return denied; }
   const form = await request.formData();
   const file = form.get("file");
   const vendorId = String(form.get("vendorId") || profile.vendor_id || "");
   const outletId = String(form.get("outletId") || "");
   const documentNumber = String(form.get("documentNumber") || "").trim();
-  const requestedType = String(form.get("documentType") || "food_certificate");
-  const OWNER_PROOFS = ["government_id", "bank_details", "address_proof"];
-  const isOwnerProof = OWNER_PROOFS.includes(requestedType);
-  if (requestedType !== "food_certificate" && !isOwnerProof) return NextResponse.json({ error: "Unknown document type." }, { status: 400 });
   const expiryDate = String(form.get("expiryDate") || "").trim();
   if (expiryDate && /^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
     const today = new Date().toISOString().slice(0, 10);
-    if (expiryDate < today) {
-      return NextResponse.json({ error: "Expiry date cannot be in the past." }, { status: 400 });
+    if (expiryDate <= today) {
+      return NextResponse.json({ error: "Certification expiry date must be a future date." }, { status: 400 });
     }
   }
   if (!(file instanceof File) || !vendorId) return NextResponse.json({ error: "Choose a certificate file." }, { status: 400 });
@@ -55,14 +49,12 @@ export async function POST(request: Request) {
       });
       if (permissionError || allowed !== true) return NextResponse.json({ error: "Your Operations account is not authorized to upload P0 certificates." }, { status: 403 });
     }
-    if (!isOwnerProof && (!documentNumber || !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate))) {
+    if (!documentNumber || !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
       return NextResponse.json({ error: "P0 certificates require a certificate number and expiry date." }, { status: 400 });
     }
     if (outletId) return NextResponse.json({ error: "P0 certificates must be attached to the vendor record, not an outlet." }, { status: 400 });
   } else if (profile.role === "operations") {
     return NextResponse.json({ error: "Operations certificate upload is limited to authorized P0 vendors." }, { status: 403 });
-  } else if (isOwnerProof) {
-    return NextResponse.json({ error: "Owner documents for a subscription vendor are uploaded by the vendor from Verification." }, { status: 403 });
   }
 
   const buckets = await admin.storage.listBuckets();
@@ -78,13 +70,10 @@ export async function POST(request: Request) {
   else if (vendor.vendor_kind === "p0_connect") {
     const saved = await admin.from("vendor_documents").insert({
       vendor_id: vendorId,
-      document_type: requestedType,
-      document_number: documentNumber || null,
+      document_type: "food_certificate",
+      document_number: documentNumber,
       storage_path: path,
-      file_name: file.name,
-      file_size: file.size,
-      mime_type: file.type || "application/pdf",
-      expiry_date: isOwnerProof ? null : expiryDate,
+      expiry_date: expiryDate,
       verification_status: "submitted",
     });
     if (saved.error) return NextResponse.json({ error: "The file uploaded but its certificate record could not be saved. Retry with a new upload." }, { status: 500 });
@@ -101,14 +90,16 @@ export async function POST(request: Request) {
       expiry_date: expiryDate || null,
       verification_status: "submitted",
       created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
     };
     const docRes = await admin.from("vendor_documents").insert(newDoc);
     if (docRes.error && /file_name|file_size|mime_type/i.test(docRes.error.message)) {
       delete newDoc.file_name;
       delete newDoc.file_size;
       delete newDoc.mime_type;
-      await admin.from("vendor_documents").insert(newDoc);
+      const retryRes = await admin.from("vendor_documents").insert(newDoc);
+      if (retryRes.error) return NextResponse.json({ error: retryRes.error.message }, { status: 500 });
+    } else if (docRes.error) {
+      return NextResponse.json({ error: docRes.error.message }, { status: 500 });
     }
   }
   return NextResponse.json({ path, fileName: file.name });
