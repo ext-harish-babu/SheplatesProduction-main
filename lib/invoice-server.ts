@@ -96,7 +96,7 @@ export async function generateWeeklyStatements(admin: SupabaseClient, options: {
   const found = await query;
   if (found.error) { result.errors.push(found.error.message); return result; }
   type OrderRow = NonNullable<typeof found.data>[number];
-  let candidates = (found.data || []) as OrderRow[];
+  const candidates = (found.data || []) as OrderRow[];
   if (!candidates.length) return result;
   const settled = await admin.from("vendor_statement_orders").select("order_id,statement_id").in("order_id", candidates.map((o) => o.id));
   const settledMap = new Map(((settled.data || []) as Array<{ order_id: string; statement_id: string }>).map((r) => [r.order_id, r.statement_id]));

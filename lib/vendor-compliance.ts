@@ -49,6 +49,8 @@ export const EMPTY_COMPLIANCE_FIELDS: ComplianceFields = {
   bankName: "", bankAccountNumber: "", bankIfsc: "", businessRegType: BUSINESS_REG_TYPES[0], businessRegNumber: "", productInfoTitle: "",
 };
 
+export const REQUIRED_COMPLIANCE_KEYS: OptionalComplianceKey[] = ["government_id", "address_proof", "bank_details"];
+
 export const COMPLIANCE_DOCS: Array<{ key: OptionalComplianceKey; order: number; title: string; short: string; hint: string; inputId: string; uploadLabel: string }> = [
   { key: "pan", order: 1, title: "PAN Card", short: "PAN Card", hint: "Permanent Account Number card of the proprietor or business", inputId: "pan-file-input", uploadLabel: "Upload PAN PDF" },
   { key: "address_proof", order: 2, title: "Address Proof", short: "Address Proof", hint: "Utility bill, rent agreement or property tax receipt", inputId: "addressproof-file-input", uploadLabel: "Upload address proof PDF" },
